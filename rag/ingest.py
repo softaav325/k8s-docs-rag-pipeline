@@ -24,10 +24,10 @@ OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 EXTENSIONS = {".md", ".mdx"}
 SKIP = {".git", "node_modules", "vendor", "public", "static", "testdata"}
 
-# Сколько текстов отправлять Ollama за один запрос
+# Number of texts to send to Ollama in a single request
 EMBED_BATCH_SIZE = 64
 
-# Сколько векторов одновременно записывать в ChromaDB
+# Number of vectors to write to ChromaDB simultaneously (kept for future use/clarity)
 DB_BATCH_SIZE = 256
 
 def expand_code_shortcodes(text: str) -> str:
@@ -72,10 +72,10 @@ def expand_code_shortcodes(text: str) -> str:
     return pattern.sub(replace_code, text)
 
 def clean_markdown(text: str) -> str:
-    # 0. Подставляем содержимое внешних Kubernetes examples
+    # 0. Substitute external Kubernetes examples content
     text = expand_code_shortcodes(text)
 
-    # 1. Удаляем YAML front matter (ваша текущая версия уже правильная!)
+    # 1. Remove YAML front matter
     text = re.sub(
         r"\A---\s*\n.*?\n---\s*\n?",
         "",
@@ -84,7 +84,7 @@ def clean_markdown(text: str) -> str:
         flags=re.DOTALL
     )
 
-    # 2. Удаляем Hugo-секцию What's next
+    # 2. Remove Hugo "What's next" section
     text = re.sub(
         r'(?ims)^\s*#{1,6}\s*(?:'
         r'\{\{[%<]\s*heading\s+["\']whatsnext["\']\s*[%>]\}\}'
@@ -94,7 +94,7 @@ def clean_markdown(text: str) -> str:
         text
     )
 
-    # 3. Сохраняем видимый текст glossary_tooltip
+    # 3. Preserve visible glossary_tooltip text (supports both {{< and {{%)
     def glossary_replacement(match):
         attrs = match.group(1)
         found = re.search(r'\btext=["\']([^"\']+)["\']', attrs)
@@ -104,12 +104,12 @@ def clean_markdown(text: str) -> str:
         return found.group(1).replace("-", " ") if found else ""
 
     text = re.sub(
-        r'\{\{<\s*glossary_tooltip\s+([^>]*)>\}\}',
+        r'\{\{[%<]\s*glossary_tooltip\s+(.*?)\s*[%>]\}\}',
         glossary_replacement,
         text
     )
 
-    # === НОВОЕ: Извлекаем смысл из glossary_definition перед удалением ===
+    # === NEW: Extract meaning from glossary_definition before removal (supports both {{< and {{%) ===
     def glossary_definition_replacement(match):
         attrs = match.group(1)
         prepend = re.search(r'\bprepend=["\']([^"\']+)["\']', attrs)
@@ -119,31 +119,31 @@ def clean_markdown(text: str) -> str:
         if prepend:
             parts.append(prepend.group(1).strip())
         if term_id:
-            parts.append(f"(Справочный термин: {term_id.group(1).replace('-', ' ')})")
+            parts.append(f"(Reference term: {term_id.group(1).replace('-', ' ')})")
             
         return " ".join(parts) if parts else ""
 
     text = re.sub(
-        r'\{\{<\s*glossary_definition\s+([^>]*)>\}\}',
+        r'\{\{[%<]\s*glossary_definition\s+(.*?)\s*[%>]\}\}',
         glossary_definition_replacement,
         text
     )
     
-    # 4. Сохраняем текст Hugo link
+    # 4. Preserve Hugo link text (supports both {{< and {{%)
     text = re.sub(
-        r'\{\{<\s*link\s+text=["\']([^"\']+)["\'][^>]*>\}\}',
+        r'\{\{[%<]\s*link\s+text=["\']([^"\']+)["\'][^>]*?[%>]\}\}',
         r'\1',
         text
     )
 
-    # 5. Удаляем обёртки alert, note, caution и tip
+    # 5. Remove alert, note, caution, warning, and tip wrappers
     text = re.sub(
         r'\{\{[%<]\s*/?\s*(?:alert|note|caution|warning|tip)\b[^}%]*[%>]\}\}',
         '',
         text
     )
 
-    # 5b. Удаляем mermaid-диаграммы целиком
+    # 5b. Remove mermaid diagrams entirely
     text = re.sub(
         r'\{\{<\s*mermaid\s*>\}\}.*?\{\{<\s*/\s*mermaid\s*>\}\}',
         '',
@@ -151,7 +151,7 @@ def clean_markdown(text: str) -> str:
         flags=re.DOTALL
     )
 
-    # 6. Удаляем остальные Hugo shortcodes (теперь это безопасно)
+    # 6. Remove remaining Hugo shortcodes (now safe to do)
     text = re.sub(
         r'\{\{[%<].*?[%>]\}\}',
         '',
@@ -159,13 +159,13 @@ def clean_markdown(text: str) -> str:
         flags=re.DOTALL
     )
 
-    # 7. Удаляем HTML-комментарии
+    # 7. Remove HTML comments
     text = re.sub(r'<!--.*?-->', '', text, flags=re.DOTALL)
 
-    # 8. Убираем пустые заголовки
+    # 8. Remove empty headings
     text = re.sub(r'(?m)^\s{0,3}#{1,6}\s*$', '', text)
 
-    # 9. Убираем лишние пустые строки
+    # 9. Remove excessive blank lines
     text = re.sub(r'\n{3,}', '\n\n', text)
 
     return text.strip()
@@ -211,33 +211,33 @@ def preview_cleaning(docs_dir, limit=10):
         print(f"Original: {len(original)} chars")
         print(f"Cleaned:  {len(cleaned)} chars")
         print(f"Removed:  {len(original) - len(cleaned)} chars")
-        print(f"Hugo shortcodes remaining: {len(re.findall(r'\\{\\{[%<]', cleaned))}")
-        print(f"Front matter remaining: {bool(re.match(r'^---\\s*\\n', cleaned))}")
+        print(f"Hugo shortcodes remaining: {len(re.findall(r'\{\{[%<]', cleaned))}")
+        print(f"Front matter remaining: {bool(re.match(r'^---\s*\n', cleaned))}")
 
     print("\nPreview completed. ChromaDB was not modified.")
 
 def chunks(text: str, size: int = 1200, overlap: int = 180):
-    # Убираем только лишние пробелы внутри строк, но сохраняем переносы строк (\n)
-    # Это критично для сохранения структуры Markdown и кода
+    # Remove only extra spaces within lines, but preserve line breaks (\n)
+    # This is critical for preserving Markdown and code structure
     lines = [line.strip() for line in text.split('\n')]
     text = '\n'.join(lines)
     
     if not text:
         return
 
-    # Простой чанкер по символам с учетом границ слов
+    # Simple character-based chunker respecting word boundaries
     start = 0
     while start < len(text):
         end = min(len(text), start + size)
         
-        # Пытаемся найти границу слова, чтобы не резать слова пополам
+        # Try to find a word boundary to avoid splitting words
         if end < len(text):
-            # Ищем последний пробел или перенос строки в пределах чанка
+            # Look for the last space or newline within the chunk
             last_space = text.rfind(' ', start, end)
             last_newline = text.rfind('\n', start, end)
             split_point = max(last_space, last_newline)
             
-            if split_point > start + (size // 2): # Если нашли адекватную границу
+            if split_point > start + (size // 2):  # If an adequate boundary is found
                 end = split_point
 
         chunk = text[start:end].strip()
@@ -270,8 +270,8 @@ def main():
 
     client = chromadb.PersistentClient(path=str(DB_PATH))
 
-    # ВНИМАНИЕ: удаляет предыдущую коллекцию целиком.
-    # При каждом полном переиндексировании это ожидаемое поведение.
+    # WARNING: Deletes the previous collection entirely.
+    # This is expected behavior during full re-indexing.
     try:
         client.delete_collection(COLLECTION)
     except Exception:
@@ -295,7 +295,7 @@ def main():
         if not batch_docs:
             return
 
-        # Один запрос Ollama на всю партию текстов
+        # One Ollama request for the entire batch of texts
         response = ollama.embed(
             model=MODEL,
             input=batch_docs
@@ -326,7 +326,7 @@ def main():
         batch_docs = []
         batch_meta = []
 
-    # Сначала собираем чанки и считаем их точное количество
+    # First, collect chunks and count their exact number
     prepared = []
 
     for path in files:
@@ -341,7 +341,6 @@ def main():
         except OSError:
             continue
             
-
         relative_path = path.relative_to(DOCS).as_posix()
 
         for index, chunk in enumerate(chunks(content)):
@@ -352,7 +351,7 @@ def main():
     print(f"Total chunks: {total_chunks}")
     print("Starting embedding...\n")
 
-    # Отправляем тексты в Ollama партиями
+    # Send texts to Ollama in batches
     for relative_path, index, chunk in prepared:
         batch_ids.append(f"{relative_path}::{index}")
         batch_docs.append(chunk)
@@ -364,7 +363,7 @@ def main():
         if len(batch_docs) >= EMBED_BATCH_SIZE:
             save_batch()
 
-    # Записываем остаток
+    # Write the remainder
     save_batch()
 
     elapsed = time.time() - started

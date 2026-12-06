@@ -47,13 +47,28 @@ jobs:
       - name: Install Ollama
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
+          nohup ollama serve > ollama.log 2>&1 &
+          for i in {1..15}; do
+            if curl -s http://localhost:11434/api/tags > /dev/null; then
+              echo "✅ Ollama is ready"
+              break
+            fi
+            echo "⏳ Waiting for Ollama to start..."
+            sleep 2
+          done
+          ollama pull nomic-embed-text:latest
+
+
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
           ollama serve > ollama.log 2>&1 &
           sleep 10
           ollama pull nomic-embed-text:latest
 
       - name: Clone Kubernetes documentation repository
         run: |
-            git clone --depth 1 --single-branch -b main https://github.com/kubernetes/website.git ./dataset/raw/kubernetes_docs
+            git clone --depth 1 --single-branch -b main https://github.com/kubernetes/website.git ./datasets/raw/kubernetes_docs
 
       - name: Build vector database
         run: |
