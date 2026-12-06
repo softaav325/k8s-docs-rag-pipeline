@@ -1,0 +1,7 @@
+vector_db/
+rag/vector_db/
+rag/rag/vector_db/
+**/vector_db/
+**/vector_db_backup/
+*.bin
+chroma.sqlite3
