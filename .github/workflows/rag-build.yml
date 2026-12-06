@@ -55,27 +55,15 @@ jobs:
         run: |
             git clone --depth 1 --single-branch -b main https://github.com/kubernetes/website.git ./dataset/raw/kubernetes_docs
 
-
-
-
-
-    #   - name: Preprocess documents
-    #     run: |
-    #       python scripts/build_database.py --stage preprocess
-
-    #   - name: Build vector database
-    #     run: |
-    #       python scripts/build_database.py --stage index
-
-    #   - name: Run RAG quality tests
-    #     run: |
-    #       python scripts/evaluate_rag.py
+      - name: Build vector database
+        run: |
+             python rag/ingest.py 
 
       - name: Upload quality report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: rag-quality-report
-          path: reports/
+          path: rag/vector_db
           if-no-files-found: ignore
           retention-days: 30
