@@ -472,10 +472,10 @@ def main():
             embeddings=embeddings
         )
 
-        if collection.metadata.get("embedding_dimensions") != current_dimensions:
-            updated_metadata = dict(collection.metadata or {})
-            updated_metadata["embedding_dimensions"] = current_dimensions
-            collection.modify(metadata=updated_metadata)
+        # ChromaDB does not allow modifying collection metadata containing
+        # the immutable `hnsw:space` distance-function setting. The vector
+        # dimension is validated above and is also enforced by ChromaDB on
+        # subsequent writes, so do not call collection.modify() here.
 
         indexed += len(batch_docs)
         elapsed = time.time() - started
