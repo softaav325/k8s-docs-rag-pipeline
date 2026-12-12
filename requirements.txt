@@ -2,6 +2,4 @@ chromadb>=0.5.23
 requests>=2.32.3
 fastapi>=0.115.0
 uvicorn[standard]>=0.34.0
-ollama
-chromadb
-
+ollama>=0.6.3

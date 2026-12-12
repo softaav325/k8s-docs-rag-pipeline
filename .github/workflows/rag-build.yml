@@ -11,7 +11,7 @@ on:
       - ".github/workflows/rag-build.yml"
 
   schedule:
-    - cron: "0 2 * * 1"
+    - cron: "0 2 1 * *"
 
 permissions:
   contents: read
@@ -44,7 +44,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Install Ollama
+      - name: Install Ollama  # nomic-embed-text:latest
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
           nohup ollama serve > ollama.log 2>&1 &
@@ -56,23 +56,15 @@ jobs:
             echo "⏳ Waiting for Ollama to start..."
             sleep 2
           done
-          ollama pull nomic-embed-text:latest
-
-
-      - name: Install Ollama
-        run: |
-          curl -fsSL https://ollama.com/install.sh | sh
-          ollama serve > ollama.log 2>&1 &
-          sleep 10
-          ollama pull nomic-embed-text:latest
+          ollama pull maternion/nemotron-3.5-embed:1b 
 
       - name: Clone Kubernetes documentation repository
         run: |
             git clone --depth 1 --single-branch -b main https://github.com/kubernetes/website.git ./datasets/raw/kubernetes_docs
 
-      - name: Build vector database
+      - name: Build vector database # ingest.py 
         run: |
-             python rag/ingest.py 
+             python -u rag/index_kubernetes.py
 
       - name: Upload quality report
         if: always()
