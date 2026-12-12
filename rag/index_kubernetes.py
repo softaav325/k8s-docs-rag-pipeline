@@ -38,7 +38,7 @@ EXTENSIONS = {".md", ".mdx"}
 SKIP = {".git", "node_modules", "vendor", "public", "static", "testdata"}
 
 # Ollama accepts a list of input texts in one embedding request.
-EMBED_BATCH_SIZE = int(os.getenv("EMBED_BATCH_SIZE", "16"))
+EMBED_BATCH_SIZE = int(os.getenv("EMBED_BATCH_SIZE", "64"))
 MAX_RETRIES = int(os.getenv("EMBED_MAX_RETRIES", "5"))
 RETRY_BASE_SECONDS = 2
 
@@ -49,10 +49,8 @@ CHUNK_SIZE = 1200
 CHUNK_OVERLAP = 180
 
 
-def ollama_embed(texts):
-    """Create local embeddings with Ollama; preserve input order."""
-    client = ollama.Client(host=OLLAMA_HOST, timeout=300)
-
+def ollama_embed(client, texts):
+    """Create local embeddings with one persistent Ollama client; preserve input order."""
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             result = client.embed(model=MODEL, input=texts)
@@ -319,8 +317,10 @@ def main():
 
     # Check that the local Ollama service and embedding model are available
     # before scanning and preparing the entire documentation corpus.
+    ollama_client = ollama.Client(host=OLLAMA_HOST, timeout=300)
+
     try:
-        ollama.Client(host=OLLAMA_HOST, timeout=30).embed(
+        ollama_client.embed(
             model=MODEL,
             input="Kubernetes documentation embedding test"
         )
@@ -407,6 +407,19 @@ def main():
             "set RESET_COLLECTION=1 to rebuild this target collection."
         )
 
+    # Read existing IDs and hashes once. The previous version queried Chroma
+    # separately for every embedding batch, adding hundreds of database reads.
+    existing = collection.get(include=["metadatas"])
+    existing_hashes = {
+        item_id: metadata.get("content_sha256")
+        for item_id, metadata in zip(
+            existing.get("ids", []),
+            existing.get("metadatas", [])
+        )
+        if metadata
+    }
+    print(f"Existing chunks available for resume: {len(existing_hashes)}")
+
     batch_ids = []
     batch_docs = []
     batch_meta = []
@@ -423,17 +436,7 @@ def main():
         if not batch_docs:
             return
 
-        # Skip chunks whose content hash is already present. This makes an
-        # interrupted run resumable without re-embedding completed batches.
-        existing = collection.get(ids=batch_ids, include=["metadatas"])
-        existing_hashes = {
-            item_id: metadata.get("content_sha256")
-            for item_id, metadata in zip(
-                existing.get("ids", []),
-                existing.get("metadatas", [])
-            )
-            if metadata
-        }
+        # Skip unchanged chunks using the one-time hash snapshot loaded above.
         pending = [
             (item_id, document, metadata)
             for item_id, document, metadata in zip(batch_ids, batch_docs, batch_meta)
@@ -452,7 +455,7 @@ def main():
         batch_docs = [item[1] for item in pending]
         batch_meta = [item[2] for item in pending]
 
-        embeddings = ollama_embed(batch_docs)
+        embeddings = ollama_embed(ollama_client, batch_docs)
         current_dimensions = len(embeddings[0])
 
         if embedding_dimensions is None:
@@ -471,6 +474,9 @@ def main():
             metadatas=batch_meta,
             embeddings=embeddings
         )
+
+        for item_id, metadata in zip(batch_ids, batch_meta):
+            existing_hashes[item_id] = metadata["content_sha256"]
 
         # ChromaDB does not allow modifying collection metadata containing
         # the immutable `hnsw:space` distance-function setting. The vector
