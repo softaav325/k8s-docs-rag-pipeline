@@ -17,22 +17,19 @@ DOCS = Path(os.getenv(
 EXAMPLES = DOCS.parent / "examples"
 DB_PATH = Path(os.getenv("CHROMA_PATH", ROOT / "rag/vector_db"))
 
-# A separate collection is used so the existing Nomic collection remains untouched.
+# Build into a separate collection. The existing `kubernetes_docs` collection
+# is intentionally left untouched until the new index has been validated.
 COLLECTION = os.getenv(
     "CHROMA_COLLECTION",
-    "kubernetes_docs_nemotron35_1b"
+    "kubernetes_docs_nomic"
 )
 
-# Local indexing model. The matching OpenRouter model is used later by the Vercel API.
+# Fast, previously tested embedding model used by the original ~1-hour pipeline.
 MODEL = os.getenv(
     "OLLAMA_EMBED_MODEL",
-    "maternion/nemotron-3.5-embed:1b"
+    "nomic-embed-text:latest"
 )
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
-QUERY_EMBED_MODEL = os.getenv(
-    "OPENROUTER_QUERY_EMBED_MODEL",
-    "nvidia/nemotron-3.5-embed-1b:free"
-)
 
 EXTENSIONS = {".md", ".mdx"}
 SKIP = {".git", "node_modules", "vendor", "public", "static", "testdata"}
@@ -343,7 +340,6 @@ def main():
     print(f"Markdown files: {len(files)}")
     print(f"Embedding provider: Ollama ({OLLAMA_HOST})")
     print(f"Local embedding model: {MODEL}")
-    print(f"Expected query model in Vercel: {QUERY_EMBED_MODEL}")
     print(f"Embedding batch size: {EMBED_BATCH_SIZE}")
     print(f"Chunk size / overlap: {CHUNK_SIZE} / {CHUNK_OVERLAP}")
     print(f"ChromaDB path: {DB_PATH}")
@@ -389,8 +385,6 @@ def main():
             "hnsw:space": "cosine",
             "embedding_provider": "ollama",
             "embedding_model": MODEL,
-            "query_embedding_provider": "openrouter",
-            "query_embedding_model": QUERY_EMBED_MODEL,
             "query_prefix": "",
             "chunk_size": CHUNK_SIZE,
             "chunk_overlap": CHUNK_OVERLAP
@@ -490,7 +484,6 @@ def main():
 
         print(
             f"Indexed this run {indexed}/{total_chunks} | skipped unchanged: {skipped} | "
-            f"collection count: {collection.count()} | "
             f"{speed:.2f} chunks/sec | ETA: {remaining / 60:.1f} min"
         )
 
@@ -498,7 +491,7 @@ def main():
         batch_docs = []
         batch_meta = []
 
-    print("\\nStarting local Ollama embedding and ChromaDB ingestion...\\n")
+    print("\nStarting local Ollama embedding and ChromaDB ingestion...\n")
 
     for relative_path, index, chunk, content_hash in prepared:
         batch_ids.append(f"{relative_path}::{index}")
@@ -515,17 +508,16 @@ def main():
     save_batch()
 
     elapsed = time.time() - started
-    print("\\nIngestion completed.")
+    print("\nIngestion completed.")
     print(f"Indexed this run: {indexed}")
     print(f"Skipped unchanged chunks: {skipped}")
-    print(f"Collection count: {collection.count()}")
     print(f"Embedding provider: Ollama")
     print(f"Embedding model: {MODEL}")
-    print(f"Expected OpenRouter query model: {QUERY_EMBED_MODEL}")
     print(f"Embedding dimensions: {embedding_dimensions}")
     print(f"Time: {elapsed / 60:.1f} minutes")
     print(f"Database: {DB_PATH}")
     print(f"Collection: {COLLECTION}")
+    print(f"Final collection count: {collection.count()}")
 
 
 if __name__ == "__main__":
