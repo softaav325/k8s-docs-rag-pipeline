@@ -44,7 +44,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Install Ollama  # nomic-embed-text:latest
+      - name: Install Ollama  
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
           nohup ollama serve > ollama.log 2>&1 &
@@ -56,7 +56,7 @@ jobs:
             echo "⏳ Waiting for Ollama to start..."
             sleep 2
           done
-          ollama pull maternion/nemotron-3.5-embed:1b 
+          ollama pull nomic-embed-text:latest
 
       - name: Clone Kubernetes documentation repository
         run: |
