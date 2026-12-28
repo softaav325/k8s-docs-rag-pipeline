@@ -7,10 +7,10 @@ fence-aware chunking -> QUALITY GATE -> Ollama embeddings -> ChromaDB ->
 portable export (vectors.f16.npy + chunks.jsonl + manifest.json).
 
 Modes:
-  python scripts/index_kubernetes_qwen3_06b.py       full build
-  python scripts/index_kubernetes_qwen3_06b.py --dry-run  chunk + quality only (no Ollama, no Chroma)
-  python scripts/index_kubernetes_qwen3_06b.py --preview  print cleaned samples
-  python scripts/index_kubernetes_qwen3_06b.py --merge    merge rag/part_* into rag/export
+  python rag/index_kubernetes.py       full build
+  python rag/index_kubernetes.py --dry-run  chunk + quality only (no Ollama, no Chroma)
+  python rag/index_kubernetes.py --preview  print cleaned samples
+  python rag/index_kubernetes.py --merge    merge rag/part_* into rag/export
 
 Sharding (GitHub Actions matrix):
   SHARD_INDEX=0..N-1 SHARD_TOTAL=N -> writes rag/vector_db_<i> and rag/part_<i>
