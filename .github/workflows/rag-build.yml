@@ -3,16 +3,22 @@ name: Build Kubernetes RAG Database
 on:
   workflow_dispatch:
     inputs:
+      shards:
+        description: "Number of parallel shards"
+        type: choice
+        options: ["1", "2", "4"]
+        default: "4"
       reset:
-        description: "Rebuild the collection from scratch"
+        description: "Rebuild collections from scratch"
         type: boolean
         default: false
   push:
     branches: [main]
     paths:
       - "rag/**"
-      - "!rag/vector_db/**"
+      - "!rag/vector_db*/**"
       - "!rag/export/**"
+      - "!rag/part_*/**"
       - "scripts/**"
       - "requirements.txt"
       - ".github/workflows/rag-build.yml"
@@ -32,32 +38,89 @@ env:
   CLOUD_TWIN: "@cf/baai/bge-m3"
   OLLAMA_HOST: http://127.0.0.1:11434
   OLLAMA_CONTEXT_LENGTH: "4096"
-  OLLAMA_NUM_PARALLEL: "4"
+  OLLAMA_NUM_PARALLEL: "2"
   OLLAMA_MAX_LOADED_MODELS: "1"
   OLLAMA_KEEP_ALIVE: "30m"
+  CHUNK_SIZE: "1200"
+  CHUNK_OVERLAP: "180"
+  CHUNK_HARD_MAX: "3000"
   EMBED_BATCH_SIZE: "32"
+  EMBED_WORKERS: "1"          # raise to 2 only after measuring; runner has 4 vCPU
   PYTHONUNBUFFERED: "1"
 
 jobs:
-  build-rag:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 300          # жёсткий лимит GitHub — 360, оставляем запас
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+      total: ${{ steps.set.outputs.total }}
+    steps:
+      - id: set
+        run: |
+          set -euo pipefail
+          n="${{ github.event.inputs.shards || '4' }}"
+          echo "matrix=$(seq 0 $((n - 1)) | jq -c -s '.')" >> "$GITHUB_OUTPUT"
+          echo "total=$n" >> "$GITHUB_OUTPUT"
+
+  # Cheap gate: full corpus, chunking + quality only. No Ollama, no Chroma.
+  # A failure here costs ~2 minutes instead of a full embedding run.
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "numpy>=1.26,<3.0" "PyYAML>=6.0,<7.0"
+
+      - name: Sparse-clone Kubernetes documentation
+        run: |
+          set -euo pipefail
+          dest=datasets/raw/kubernetes_docs
+          rm -rf "$dest"
+          git clone --depth 1 --filter=blob:none --sparse --single-branch -b main \
+            https://github.com/kubernetes/website.git "$dest"
+          git -C "$dest" sparse-checkout set content/en/docs content/en/examples
+          echo "K8S_WEBSITE_COMMIT=$(git -C "$dest" rev-parse HEAD)" >> "$GITHUB_ENV"
+          find "$dest/content/en/docs" -name '*.md' | wc -l
+
+      - name: Chunk and validate (dry run)
+        run: python -u rag/index_kubernetes.py --dry-run
+
+      - name: Upload quality report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-report
+          path: |
+            rag/export/quality-report.json
+            rag/export/quality-offenders.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  build:
+    needs: [plan, quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
+      SHARD_INDEX: ${{ matrix.shard }}
+      SHARD_TOTAL: ${{ needs.plan.outputs.total }}
+      CHROMA_PATH: rag/vector_db_${{ matrix.shard }}
+      EXPORT_PATH: rag/part_${{ matrix.shard }}
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-
-      - name: Install dependencies
-        run: |
+      - run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
@@ -70,11 +133,10 @@ jobs:
             https://github.com/kubernetes/website.git "$dest"
           git -C "$dest" sparse-checkout set content/en/docs content/en/examples
           echo "K8S_WEBSITE_COMMIT=$(git -C "$dest" rev-parse HEAD)" >> "$GITHUB_ENV"
-          find "$dest/content/en/docs" -name '*.md' | wc -l
-          du -sh "$dest"
+          test -f "$dest/hugo.toml" && echo "hugo.toml present"
 
-      - name: Cache Ollama models
-        uses: actions/cache@v4
+      - name: Restore Ollama models
+        uses: actions/cache/restore@v4
         with:
           path: ~/.ollama/models
           key: ollama-${{ runner.os }}-${{ env.OLLAMA_EMBED_MODEL }}
@@ -95,51 +157,102 @@ jobs:
           ollama pull "$OLLAMA_EMBED_MODEL"
           ollama list
 
-      - name: Restore previous index (enables resume)
-        uses: actions/cache/restore@v4
-        with:
-          path: rag/vector_db
-          key: ragdb-${{ env.CHROMA_COLLECTION }}-${{ github.run_id }}
-          restore-keys: |
-            ragdb-${{ env.CHROMA_COLLECTION }}-
-
-      - name: Build vector database
-        env:
-          RESET_COLLECTION: ${{ inputs.reset && '1' || '0' }}
-        run: python -u rag/index_kubernetes.py
-
-      - name: Save index cache
-        if: success()
+      - name: Save Ollama models
+        if: matrix.shard == 0
         uses: actions/cache/save@v4
         with:
-          path: rag/vector_db
-          key: ragdb-${{ env.CHROMA_COLLECTION }}-${{ github.run_id }}
+          path: ~/.ollama/models
+          key: ollama-${{ runner.os }}-${{ env.OLLAMA_EMBED_MODEL }}
 
       - name: Verify Ollama vs Cloudflare vector parity
-        if: env.CF_ACCOUNT_ID != ''
+        if: matrix.shard == 0 && env.CF_ACCOUNT_ID != ''
         run: |
           python - <<'PY'
-          import os, json, urllib.request, numpy as np, ollama
+          import os, json, urllib.request
+          import numpy as np, ollama
           texts = ["How do I scale a Deployment?",
                    "kubectl rollout undo a deployment",
-                   "Как отмасштабировать Deployment?"]
-          loc = np.asarray(ollama.Client(host=os.environ["OLLAMA_HOST"])
-                           .embed(model=os.environ["OLLAMA_EMBED_MODEL"], input=texts)
-                           .embeddings, dtype=np.float32)
+                   "Pod stuck in CrashLoopBackOff"]
+          r = ollama.Client(host=os.environ["OLLAMA_HOST"]).embed(
+              model=os.environ["OLLAMA_EMBED_MODEL"], input=texts)
+          vecs = r.get("embeddings") if isinstance(r, dict) else r.embeddings
+          loc = np.asarray(vecs, dtype=np.float32)
           req = urllib.request.Request(
               f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CF_ACCOUNT_ID']}"
               f"/ai/run/{os.environ['CLOUD_TWIN']}",
               data=json.dumps({"text": texts}).encode(),
               headers={"Authorization": f"Bearer {os.environ['CF_API_TOKEN']}",
                        "Content-Type": "application/json"})
-          cloud = np.asarray(json.load(urllib.request.urlopen(req))["result"]["data"], dtype=np.float32)
+          cloud = np.asarray(json.load(urllib.request.urlopen(req))["result"]["data"],
+                             dtype=np.float32)
           n = lambda a: a / np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-12)
           cos = (n(loc) * n(cloud)).sum(axis=1)
           print("cosine per sample:", cos.round(4).tolist())
           assert cloud.shape == loc.shape, f"dim mismatch {loc.shape} vs {cloud.shape}"
-          assert cos.min() > 0.98, "Vectors diverge — do NOT ship this index to Vercel."
+          assert cos.min() > 0.98, "Vectors diverge - do NOT ship this index."
           print("Parity OK")
           PY
+
+      - name: Restore previous shard index (enables resume)
+        uses: actions/cache/restore@v4
+        with:
+          path: rag/vector_db_${{ matrix.shard }}
+          key: ragdb-${{ env.OLLAMA_EMBED_MODEL }}-${{ env.CHROMA_COLLECTION }}-${{ env.CHUNK_SIZE }}-${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: |
+            ragdb-${{ env.OLLAMA_EMBED_MODEL }}-${{ env.CHROMA_COLLECTION }}-${{ env.CHUNK_SIZE }}-${{ matrix.shard }}-
+
+      - name: Build shard
+        env:
+          RESET_COLLECTION: ${{ github.event.inputs.reset == 'true' && '1' || '0' }}
+        run: python -u rag/index_kubernetes.py
+
+      - name: Save shard index cache
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: rag/vector_db_${{ matrix.shard }}
+          key: ragdb-${{ env.OLLAMA_EMBED_MODEL }}-${{ env.CHROMA_COLLECTION }}-${{ env.CHUNK_SIZE }}-${{ matrix.shard }}-${{ github.run_id }}
+
+      - name: Upload shard export
+        uses: actions/upload-artifact@v4
+        with:
+          name: part_${{ matrix.shard }}
+          path: rag/part_${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+
+      - name: Upload Ollama log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ollama-log-${{ matrix.shard }}
+          path: ollama.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  merge:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "numpy>=1.26,<3.0" "PyYAML>=6.0,<7.0"
+
+      - name: Download all shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: part_*
+          path: rag
+
+      - name: Merge and validate
+        run: |
+          set -euo pipefail
+          ls -d rag/part_*
+          python -u rag/index_kubernetes.py --merge
 
       - name: Guard export size
         run: |
@@ -152,20 +265,14 @@ jobs:
           if [ "$mb" -gt 150 ]; then echo "Too big for a Vercel bundle"; exit 1; fi
 
       - name: Upload portable export (ship this to the Vercel repo)
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: rag-export
-          path: rag/export
+          path: |
+            rag/export/manifest.json
+            rag/export/vectors.f16.npy
+            rag/export/chunks.jsonl
+            rag/export/quality-report.json
           if-no-files-found: error
           retention-days: 30
           compression-level: 6
-
-      - name: Upload logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rag-build-logs
-          path: ollama.log
-          if-no-files-found: ignore
-          retention-days: 7
