@@ -94,7 +94,7 @@ HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 # Any indentation: Kubernetes docs indent fenced code inside numbered steps.
 FENCE_RE = re.compile(r"^([ \t]*)(`{3,}|~{3,})[ \t]*(.*)$")
 SHORTCODE_RE = re.compile(
-    r"\{\{[%<]\s*(?P<name>/?[\w-]+)"
+    r"\{\{[%<]\s*(?P<name>/\s*[\w-]+|[\w-]+)"
     r"(?P<attrs>(?:[^}\"']|\"[^\"]*\"|'[^']*'){0,400})"
     r"[%>]\}\}",
     re.DOTALL,
@@ -119,6 +119,22 @@ def opens(m):
     return not (m.group(2)[0] == "`" and "`" in m.group(3))
 
 
+def closes_fence(match, opening):
+    """Return True only for a plausible closing fence for the active opening fence.
+
+    opening is (marker_char, marker_length, indentation_width). The indentation
+    allowance supports fences nested in Markdown list/container content while
+    preventing a more deeply-indented code line from prematurely closing a fence.
+    """
+    return bool(
+        match
+        and match.group(2)[0] == opening[0]
+        and len(match.group(2)) >= opening[1]
+        and len(match.group(1).expandtabs(4)) <= opening[2] + 3
+        and not match.group(3).strip()
+    )
+
+
 def segment(text):
     """Return [(kind, text)] with kind in {code, prose}. Code is never regex-cleaned."""
     segs, buf, fence = [], [], None
@@ -129,13 +145,13 @@ def segment(text):
                 if buf:
                     segs.append(("prose", "\n".join(buf)))
                     buf = []
-                fence = (m.group(2)[0], len(m.group(2)))
+                fence = (m.group(2)[0], len(m.group(2)), len(m.group(1).expandtabs(4)))
                 buf = [line]
                 continue
             buf.append(line)
             continue
         buf.append(line)
-        if m and m.group(2)[0] == fence[0] and len(m.group(2)) >= fence[1] and not m.group(3).strip():
+        if closes_fence(m, fence):
             segs.append(("code", "\n".join(buf)))
             buf = []
             fence = None
@@ -175,7 +191,7 @@ def parse_front_matter(text):
 def expand_code_shortcodes(text, stats):
     """Inline codenew / code_sample files. Attribute order does not matter."""
     def repl(m):
-        if m.group("name") not in CODE_SC:
+        if m.group("name").lstrip("/").strip() not in CODE_SC:
             return m.group(0)
         rel = attr(m.group("attrs"), "file")
         if not rel:
@@ -256,7 +272,7 @@ def split_blocks(text):
                 if buf:
                     blocks.append("\n".join(buf))
                     buf = []
-                fence = (m.group(2)[0], len(m.group(2)))
+                fence = (m.group(2)[0], len(m.group(2)), len(m.group(1).expandtabs(4)))
                 buf = [line]
                 continue
             if not line.strip():
@@ -273,7 +289,7 @@ def split_blocks(text):
             buf.append(line)
             continue
         buf.append(line)
-        if m and m.group(2)[0] == fence[0] and len(m.group(2)) >= fence[1] and not m.group(3).strip():
+        if closes_fence(m, fence):
             blocks.append("\n".join(buf))
             buf = []
             fence = None
@@ -417,17 +433,17 @@ def scan_fences(body):
         m = FENCE_RE.match(line)
         if opened is None:
             if m and opens(m):
-                opened = (m.group(2)[0], len(m.group(2)), len(m.group(1)),
-                          m.group(3).strip().lower())
+                opened = (m.group(2)[0], len(m.group(2)),
+                           len(m.group(1).expandtabs(4)),
+                           m.group(3).strip().lower())
                 cur = []
             continue
-        if (m and m.group(2)[0] == opened[0] and len(m.group(2)) >= opened[1]
-                and not m.group(3).strip()):
+        if closes_fence(m, opened):
             if opened[3] in ("yaml", "yml"):
                 yamls.append("\n".join(cur))
             opened, cur = None, None
         else:
-            cur.append(line[opened[2]:] if line[:opened[2]].strip() == "" else line)
+            cur.append(line[len(line) - len(line.lstrip(" \t")):] if line[:len(line) - len(line.lstrip(" \t"))].strip() == "" else line)
     return opened is not None, yamls
 
 
