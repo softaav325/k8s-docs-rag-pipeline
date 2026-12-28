@@ -2,15 +2,15 @@
 """
 Kubernetes RAG indexer.
 
-markdown -> front matter -> shortcode expansion -> prose-only cleaning ->
+Markdown/MDX -> front matter -> shortcode expansion -> prose-only cleaning ->
 fence-aware chunking -> QUALITY GATE -> Ollama embeddings -> ChromaDB ->
 portable export (vectors.f16.npy + chunks.jsonl + manifest.json).
 
 Modes:
-  python rag/index_kubernetes.py            full build
-  python rag/index_kubernetes.py --dry-run  chunk + quality only (no Ollama, no Chroma)
-  python rag/index_kubernetes.py --preview  print cleaned samples
-  python rag/index_kubernetes.py --merge    merge rag/part_* into rag/export
+  python scripts/index_kubernetes_qwen3_06b.py       full build
+  python scripts/index_kubernetes_qwen3_06b.py --dry-run  chunk + quality only (no Ollama, no Chroma)
+  python scripts/index_kubernetes_qwen3_06b.py --preview  print cleaned samples
+  python scripts/index_kubernetes_qwen3_06b.py --merge    merge rag/part_* into rag/export
 
 Sharding (GitHub Actions matrix):
   SHARD_INDEX=0..N-1 SHARD_TOTAL=N -> writes rag/vector_db_<i> and rag/part_<i>
@@ -44,15 +44,15 @@ EXPORT = Path(os.getenv("EXPORT_PATH",
                         ROOT / (f"rag/part_{SHARD_INDEX}" if SHARD_TOTAL > 1 else "rag/export")))
 MERGE_OUT = Path(os.getenv("MERGE_OUT", ROOT / "rag/export"))
 
-MODEL = os.getenv("OLLAMA_EMBED_MODEL", "bge-m3")
-COLLECTION = os.getenv("CHROMA_COLLECTION", "kubernetes_docs_bgem3")
+MODEL = os.getenv("OLLAMA_EMBED_MODEL", "qwen3-embedding:0.6b")
+COLLECTION = os.getenv("CHROMA_COLLECTION", "kubernetes_docs_qwen3_06b")
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
 
 CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "1200"))
 CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "180"))
 HARD_MAX = int(os.getenv("CHUNK_HARD_MAX", "3000"))
 MIN_CHUNK = int(os.getenv("MIN_CHUNK", "80"))
-EMBED_BATCH_SIZE = int(os.getenv("EMBED_BATCH_SIZE", "32"))
+EMBED_BATCH_SIZE = int(os.getenv("EMBED_BATCH_SIZE", "16"))
 EMBED_WORKERS = int(os.getenv("EMBED_WORKERS", "1"))
 MAX_RETRIES = int(os.getenv("EMBED_MAX_RETRIES", "5"))
 RESET_COLLECTION = os.getenv("RESET_COLLECTION", "0") == "1"
@@ -60,12 +60,25 @@ MAX_DOCS = int(os.getenv("MAX_DOCS", "0"))          # per shard, 0 = no limit
 MAX_YAML_ERROR_RATE = float(os.getenv("MAX_YAML_ERROR_RATE", "0.05"))
 STRICT_QUALITY = os.getenv("STRICT_QUALITY", "1") == "1"
 
-# nomic requires task prefixes; bge-m3 and the bge-*-en models do not.
+# Qwen3 Embedding: documents are embedded without an instruction.
+# Queries should use the same task instruction in both Ollama and Vercel AI Gateway.
 IS_NOMIC = "nomic" in MODEL.lower()
+IS_QWEN3 = "qwen3-embedding" in MODEL.lower()
+QWEN3_QUERY_INSTRUCTION = (
+    "Instruct: Given a Kubernetes documentation search query, "
+    "retrieve relevant passages that answer the query.\nQuery: "
+)
 DOC_PREFIX = "search_document: " if IS_NOMIC else ""
-QUERY_PREFIX = "search_query: " if IS_NOMIC else ""
+if IS_NOMIC:
+    QUERY_PREFIX = "search_query: "
+elif IS_QWEN3:
+    QUERY_PREFIX = QWEN3_QUERY_INSTRUCTION
+else:
+    QUERY_PREFIX = ""
 
-EXTENSIONS = {".md"}
+EXPECTED_DIM = int(os.getenv("EXPECTED_EMBEDDING_DIM", "1024")) if IS_QWEN3 else 0
+
+EXTENSIONS = {".md", ".mdx"}
 SKIP_DIRS = {".git", "node_modules", "vendor", "public", "static", "testdata", "includes"}
 
 if CHUNK_SIZE < 200:
@@ -493,7 +506,7 @@ def write_manifest(path, ids, mat, extra):
         "count": len(ids), "dim": int(mat.shape[1]), "metric": "cosine",
         "normalized": True, "dtype": "float16",
         "embedding_model": MODEL, "embedding_provider": "ollama",
-        "cloud_twin": os.getenv("CLOUD_TWIN", "@cf/baai/bge-m3"),
+        "query_embedding_provider": "vercel_ai_gateway",
         "doc_prefix": DOC_PREFIX, "query_prefix": QUERY_PREFIX,
         "chunk_size": CHUNK_SIZE, "chunk_overlap": CHUNK_OVERLAP, "chunk_hard_max": HARD_MAX,
         "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -643,7 +656,7 @@ def main():
     files = collect_files()
     shard_note = f" (shard {SHARD_INDEX + 1}/{SHARD_TOTAL})" if SHARD_TOTAL > 1 else ""
     print(f"Docs: {DOCS}\nFiles: {len(files)}{shard_note}")
-    print(f"Model: {MODEL}\nChunk: {CHUNK_SIZE}/{CHUNK_OVERLAP} hard_max={HARD_MAX}\n"
+    print(f"Model: {MODEL}\nQuery prefix: {QUERY_PREFIX!r}\nChunk: {CHUNK_SIZE}/{CHUNK_OVERLAP} hard_max={HARD_MAX}\n"
           f"Collection: {COLLECTION}\nK8s version string: {K8S_VERSION}", flush=True)
 
     stats = new_stats()
@@ -684,6 +697,11 @@ def main():
     except Exception as e:
         sys.exit(f"Ollama probe failed ({OLLAMA_HOST}, model {MODEL}): {e}")
     dim = len(probe[0])
+    if EXPECTED_DIM and dim != EXPECTED_DIM:
+        sys.exit(
+            f"Unexpected embedding dimension: model returned {dim}, "
+            f"expected {EXPECTED_DIM}. Do not reuse/create this collection."
+        )
     print(f"Embedding dim: {dim} | batch {EMBED_BATCH_SIZE} | workers {EMBED_WORKERS}", flush=True)
 
     chroma = chromadb.PersistentClient(path=str(DB_PATH))
@@ -701,10 +719,26 @@ def main():
     except Exception:
         collection = chroma.create_collection(COLLECTION, metadata=cmeta)
 
-    stored = (collection.metadata or {}).get("embedding_model")
-    if stored and stored != MODEL:
-        sys.exit(f"Collection '{COLLECTION}' holds vectors from '{stored}', not '{MODEL}'. "
-                 "Use a new collection name or RESET_COLLECTION=1.")
+    stored_meta = collection.metadata or {}
+    stored_model = stored_meta.get("embedding_model")
+    if stored_model and stored_model != MODEL:
+        sys.exit(
+            f"Collection '{COLLECTION}' holds vectors from '{stored_model}', not '{MODEL}'. "
+            "Use a new collection name or RESET_COLLECTION=1."
+        )
+    stored_dim = stored_meta.get("embedding_dim")
+    if stored_dim is not None and int(stored_dim) != dim:
+        sys.exit(
+            f"Collection dimension is {stored_dim}, current model returns {dim}. "
+            "Use a new collection name or RESET_COLLECTION=1."
+        )
+    for key, expected in (("doc_prefix", DOC_PREFIX), ("query_prefix", QUERY_PREFIX)):
+        actual = stored_meta.get(key)
+        if actual is not None and actual != expected:
+            sys.exit(
+                f"Collection {key} mismatch: stored={actual!r}, current={expected!r}. "
+                "Use a new collection name or RESET_COLLECTION=1."
+            )
 
     existing = collection.get(include=["metadatas"])
     existing_hashes = {i: (m or {}).get("content_sha256")
