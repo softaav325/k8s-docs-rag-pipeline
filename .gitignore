@@ -5,3 +5,4 @@ rag/vector_db/
 *.bin
 chroma.sqlite3
 .venv/
+datasets/

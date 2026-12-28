@@ -1,0 +1,482 @@
+[
+  {
+    "source": null,
+    "chunk": 248,
+    "unbalanced": false,
+    "leftover": 1,
+    "broken_yaml": 0,
+    "excerpt": "Node Autoscaling > Combine workload and Node autoscaling > Vertical workload autoscaling {#vertical-workload-autoscaling}\n\nWhen using Node autoscaling, it's not recommended to set up vertical workload autoscaling for\nDaemonSet Pods. Autoscalers have to predict what DaemonSet Pods on a new Node will look like in\norder to predict available Node resources. Vertical workload autoscaling might make these\npredictions unreliable, leading to incorrect scaling decisions.\n{{</ caution >}}\n\n## Related components\n\nThis section describes components providing functionality related to Node autoscaling.\n\n### "
+  },
+  {
+    "source": null,
+    "chunk": 252,
+    "unbalanced": false,
+    "leftover": 2,
+    "broken_yaml": 0,
+    "excerpt": "Node Shutdowns > Graceful node shutdown {#graceful-node-shutdown} > Enabling graceful node shutdown\n\n### Enabling graceful node shutdown\n\nOn Linux, the graceful node shutdown feature is controlled with the `GracefulNodeShutdown`\n[feature gate](/docs/reference/command-line-tools-reference/feature-gates/) which is\nenabled by default in 1.21.\n\nThe graceful node shutdown feature depends on systemd since it takes advantage of\n[systemd inhibitor locks](https://www.freedesktop.org/wiki/Software/systemd/inhibit/) to\ndelay the node shutdown with a given duration.\n{{</ note >}}\n\nOn Windows, the graceful"
+  },
+  {
+    "source": null,
+    "chunk": 356,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "ConfigMaps > ConfigMaps and Pods\n\nHere's an example Pod that uses values from `game-demo` to configure a Pod:\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: configmap-demo-pod\nspec:\n  containers:\n    - name: demo\n      image: alpine\n      command: [\"sleep\", \"3600\"]\n      env:\n        # Define the environment variable\n        - name: PLAYER_INITIAL_LIVES # Notice that the case is different here\n                                     # from the key name in the ConfigMap. valueFrom:\n            configMapKeyRef:\n              name: game-demo           # The ConfigMap this value comes from. key:"
+  },
+  {
+    "source": null,
+    "chunk": 357,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "ConfigMaps > ConfigMaps and Pods\n\nname: game-demo\n      # An array of keys from the ConfigMap to create as files\n      items:\n      - key: \"game.properties\"\n        path: \"game.properties\"\n      - key: \"user-interface.properties\"\n        path: \"user-interface.properties\"\n```\n\nA ConfigMap doesn't differentiate between single line property values and\nmulti-line file-like values.\nWhat matters is how Pods and other objects consume those values.\n\nFor this example, defining a volume and mounting it inside the `demo`\ncontainer as `/config` creates two files,\n`/config/game.properties` and `/config/use"
+  },
+  {
+    "source": null,
+    "chunk": 402,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Resource Management for Pods and Containers > Troubleshooting > My Pods are pending with event message `FailedScheduling`\n\nYou can check node capacities and amounts allocated with the\n`kubectl describe nodes` command. For example:\n\n```shell\nkubectl describe nodes e2e-test-node-pool-4lw4\n```\n\n```\nName:            e2e-test-node-pool-4lw4\n[ ... lines removed for clarity ...]\nCapacity:\n cpu:                               2\n memory:                            7679792Ki\n pods:                              110\nAllocatable:\n cpu:                               1800m\n memory:                            "
+  },
+  {
+    "source": null,
+    "chunk": 403,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Resource Management for Pods and Containers > Troubleshooting > My Pods are pending with event message `FailedScheduling`\n\n100m (5%)     0 (0%)      0 (0%)           0 (0%)\n  kube-system  monitoring-influxdb-grafana-v4-z1m12  200m (10%)    200m (10%)  600Mi (8%)       600Mi (8%)\n  kube-system  node-problem-detector-v0.1-fj7m3      20m (1%)      200m (10%)  20Mi (0%)        100Mi (1%)\nAllocated resources:\n  (Total limits may be over 100 percent, i.e., overcommitted.)\n  CPU Requests    CPU Limits    Memory Requests    Memory Limits\n  ------------    ----------    ---------------    -------------"
+  },
+  {
+    "source": null,
+    "chunk": 406,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Resource Management for Pods and Containers > Troubleshooting > My container is terminated\n\n```shell\nkubectl describe pod simmemleak-hra99\n```\n\nThe output is similar to:\n\n```\nName:                           simmemleak-hra99\nNamespace:                      default\nImage(s):                       saadali/simmemleak\nNode:                           kubernetes-node-tf0f/10.240.216.66\nLabels:                         name=simmemleak\nStatus:                         Running\nReason:\nMessage:\nIP:                             10.244.2.75\nContainers:\n  simmemleak:\n    Image:  saadali/simmemleak:latest\n    L"
+  },
+  {
+    "source": null,
+    "chunk": 407,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Resource Management for Pods and Containers > Troubleshooting > My container is terminated\n\nNormal  Created    41s   kubelet            Created container simmemleak\n  Normal  Started    40s   kubelet            Started container simmemleak\n  Normal  Killing    32s   kubelet            Killing container with id ead3fb35-5cf5-44ed-9ae1-488115be66c6: Need to kill Pod\n```\n\nIn the preceding example, the `Restart Count:  5` indicates that the `simmemleak`\ncontainer in the Pod was terminated and restarted five times (so far).\nThe `OOMKilled` reason shows that the container tried to use more memory th"
+  },
+  {
+    "source": null,
+    "chunk": 475,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Container Lifecycle Hooks > Container hooks > Debugging Hook handlers\n\n### Debugging Hook handlers\n\nThe logs for a Hook handler are not exposed in Pod events.\nIf a handler fails for some reason, it broadcasts an event.\nFor `PostStart`, this is the `FailedPostStartHook` event,\nand for `PreStop`, this is the `FailedPreStopHook` event.\nTo generate a failed `FailedPostStartHook` event yourself, modify the\n[lifecycle-events.yaml](https://k8s.io/examples/pods/lifecycle-events.yaml)\nfile to change the postStart command to \"badcommand\" and apply it.\nHere is some example output of the resulting events "
+  },
+  {
+    "source": null,
+    "chunk": 476,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Container Lifecycle Hooks > Container hooks > Debugging Hook handlers\n\nNormal   Pulled               6s               kubelet            Successfully pulled image \"nginx\" in 229.604315ms\n  Normal   Pulling              4s (x2 over 6s)  kubelet            Pulling image \"nginx\"\n  Normal   Created              4s (x2 over 5s)  kubelet            Created container lifecycle-demo-container\n  Normal   Started              4s (x2 over 5s)  kubelet            Started container lifecycle-demo-container\n  Warning  FailedPostStartHook  4s (x2 over 5s)  kubelet            Exec lifecycle hook ([badcommand]"
+  },
+  {
+    "source": null,
+    "chunk": 575,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Device Plugins > Device plugin implementation\n\n```gRPC\n   service DevicePlugin {\n         // GetDevicePluginOptions returns options to be communicated with Device Manager. rpc GetDevicePluginOptions(Empty) returns (DevicePluginOptions) {}\n\n         // ListAndWatch returns a stream of List of Devices\n         // Whenever a Device state change or a Device disappears, ListAndWatch\n         // returns the new list\n         rpc ListAndWatch(Empty) returns (stream ListAndWatchResponse) {}\n\n         // Allocate is called during container creation so that the Device\n         // Plugin can run device s"
+  },
+  {
+    "source": null,
+    "chunk": 576,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Device Plugins > Device plugin implementation\n\nrpc GetPreferredAllocation(PreferredAllocationRequest) returns (PreferredAllocationResponse) {}\n\n         // PreStartContainer is called, if indicated by Device Plugin during registration phase,\n         // before each container start. Device plugin can run device specific operations\n         // such as resetting the device before making devices available to the container. rpc PreStartContainer(PreStartContainerRequest) returns (PreStartContainerResponse) {}\n   }\n   ```\n\nPlugins are not required to provide useful implementations for\n   `GetPreferr"
+  },
+  {
+    "source": null,
+    "chunk": 586,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Device Plugins > Monitoring device plugin resources > `List` gRPC endpoint {#grpc-endpoint-list}\n\n```gRPC\n// ListPodResourcesResponse is the response returned by List function\nmessage ListPodResourcesResponse {\n    repeated PodResources pod_resources = 1;\n}\n\n// PodResources contains information about the node resources assigned to a pod\nmessage PodResources {\n    string name = 1;\n    string namespace = 2;\n    repeated ContainerResources containers = 3;\n}\n\n// ContainerResources contains information about the resources assigned to a container\nmessage ContainerResources {\n    string name = 1;\n   "
+  },
+  {
+    "source": null,
+    "chunk": 587,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Device Plugins > Monitoring device plugin resources > `List` gRPC endpoint {#grpc-endpoint-list}\n\nresource_name = 1;\n    repeated string device_ids = 2;\n    TopologyInfo topology = 3;\n}\n\n// DynamicResource contains information about the devices assigned to a container by Dynamic Resource Allocation\nmessage DynamicResource {\n    string class_name = 1;\n    string claim_name = 2;\n    string claim_namespace = 3;\n    repeated ClaimResource claim_resources = 4;\n}\n\n// ClaimResource contains per-plugin resource information\nmessage ClaimResource {\n    repeated CDIDevice cdi_devices = 1 [(gogoproto.cust"
+  },
+  {
+    "source": null,
+    "chunk": 815,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "DRA API Objects > DRA terminology {#terminology} > ResourceClaims and ResourceClaimTemplates {#resourceclaims-templates} > Workload ResourceClaims {#workload-resource-claims}\n\nThe PodGroup API defines a `spec.resourceClaims` field with the same structure\nand similar meaning as the `spec.resourceClaims` field in the Pod API:\n\n```yaml\napiVersion: scheduling.k8s.io/v1beta1\nkind: PodGroup\nmetadata:\n  name: training-group\n  namespace: some-ns\nspec:\n  ...\n  resourceClaims:\n  - name: pg-claim\n    resourceClaimName: my-pg-claim\n  - name: pg-claim-template\n    resourceClaimTemplateName: my-pg-template\n"
+  },
+  {
+    "source": null,
+    "chunk": 818,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "DRA API Objects > DRA terminology {#terminology} > ResourceClaims and ResourceClaimTemplates {#resourceclaims-templates} > Workload ResourceClaims {#workload-resource-claims}\n\nConsider the following example:\n\n```yaml\napiVersion: scheduling.k8s.io/v1beta1\nkind: PodGroup\nmetadata:\n  name: training-group\n  namespace: some-ns\nspec:\n  ...\n  resourceClaims:\n  - name: pg-claim\n    resourceClaimName: my-pg-claim\n  - name: pg-claim-template\n    resourceClaimTemplateName: my-pg-template\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: training-group-pod-1\n  namespace: some-ns\nspec:\n  ...\n  schedulingGroup"
+  },
+  {
+    "source": null,
+    "chunk": 847,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "DRA Features > Consumable capacity\n\nThe allocation result will include the consumed capacity and the identifier of the share.\n\n```yaml\napiVersion: resource.k8s.io/v1\nkind: ResourceClaim\n...\nstatus:\n  allocation:\n    devices:\n      results:\n      - consumedCapacity:\n          bandwidth: 1G\n        device: eth1\n        shareID: \"a671734a-e8e5-11e4-8fde-42010af09327\"\n```\n\nIn this example, a multiply-allocatable device was chosen. However, any `resource.example.com` device\nwith at least the requested 1G bandwidth could have met the requirement.\nIf a non-multiply-allocatable device were chosen, the"
+  },
+  {
+    "source": null,
+    "chunk": 852,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "DRA Features > Optional node operations {#optional-node-operations} > Allocation result and execution\n\n### Allocation result and execution\n\nWhen the Kubernetes scheduler allocates a device to a ResourceClaim, it copies\nthe `skipNodeOperations` list from the ResourceSlice into the allocation\nresult:\n\n```yaml\napiVersion: resource.k8s.io/v1\nkind: ResourceClaim\n...\nstatus:\n  allocation:\n    devices:\n      results:\n      - device: virtual-device-1\n        driver: control-plane.example.com\n        pool: central-pool\n        skipNodeOperations:\n        - \"*\"\n```\n\nWhen a Pod runs on a node, the `kubel"
+  },
+  {
+    "source": null,
+    "chunk": 858,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Observability of Dynamic Resources > Observability of dynamic resources {#observability-dynamic-resources} > ResourceClaim device status {#resourceclaim-device-status}\n\n```yaml\napiVersion: resource.k8s.io/v1\nkind: ResourceClaim\nmetadata:\n  name: macvlan-eth0\nspec:\n...\nstatus:\n  allocation:\n    devices:\n      results:\n      - device: eth0\n        driver: resource-driver.example.com\n        pool: nic-worker-a\n        request: macvlan-eth0\n        shareID: 8e7acdf9-0290-4ecd-a801-a654b021d2b7\n        consumedCapacity:\n          resource-driver.example.com/bandwidth: 1G\n  devices:\n  - conditions:\n"
+  },
+  {
+    "source": null,
+    "chunk": 885,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "How DRA Works > Pre-scheduled Pods\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: pod-with-cats\nspec:\n  nodeSelector:\n    kubernetes.io/hostname: name-of-the-intended-node\n  ...\n```\n\nYou may also be able to mutate the incoming Pod, at admission time, to unset\nthe `.spec.nodeName` field and to use a node selector instead.\n\n## Device binding conditions\n\nDevice Binding Conditions allow the Kubernetes scheduler to delay Pod binding until\nexternal resources, such as fabric-attached GPUs or reprogrammable FPGAs, are confirmed\nto be ready.\n\nThis waiting behavior is implemented in the\n[PreBind ph"
+  },
+  {
+    "source": null,
+    "chunk": 912,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Pod-level resource managers > How pod-level resource managers work > Topology manager's pod scope and pod-level resources\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: pod-scope-mixed\n  annotations:\n    kubernetes.io/description: \"A pod demonstrating pod-level scope where one container gets exclusive resources and others share the remaining pod resources in a shared pool.\"\nspec:\n  # At Pod level, the Pod has CPU request equal to limits and memory request\n  # also equal to memory limits. The main-app container meets the requirements\n  # for the Guaranteed QoS class at container level, and"
+  },
+  {
+    "source": null,
+    "chunk": 913,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Pod-level resource managers > How pod-level resource managers work > Topology manager's pod scope and pod-level resources\n\nimage: registry.k8s.io/pause:3.9\n    restartPolicy: Always\n  - name: logging-sidecar\n    # Note: This is a placeholder image for demonstration purposes, not an\n    # actual logging agent. image: registry.k8s.io/pause:3.9\n    restartPolicy: Always\n  containers:\n  - name: main-app\n    # Note: This is a placeholder image for demonstration purposes. image: registry.k8s.io/pause:3.9\n    resources:\n      requests:\n        cpu: \"2\"\n        memory: \"2Gi\"\n      limits:\n        cpu:"
+  },
+  {
+    "source": null,
+    "chunk": 915,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Pod-level resource managers > How pod-level resource managers work > Topology manager's pod scope and pod-level resources\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: empty-shared-pool\n  annotations:\n    kubernetes.io/description: \"A pod demonstrating a configuration that is rejected because exclusive containers consume the entire pod resource budget, leaving no resources for the remaining container in the shared pool.\"\nspec:\n  # At Pod level, the Pod has CPU request equal to limits and memory request\n  # also equal to memory limits. The main-app and metrics-sidecar containers\n  # meet "
+  },
+  {
+    "source": null,
+    "chunk": 916,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Pod-level resource managers > How pod-level resource managers work > Topology manager's pod scope and pod-level resources\n\nimage: registry.k8s.io/pause:3.9\n    restartPolicy: Always\n    resources:\n      requests:\n        cpu: \"1\"\n        memory: \"1Gi\"\n      limits:\n        cpu: \"1\"\n        memory: \"1Gi\"\n  - name: logging-sidecar\n    # Note: This is a placeholder image for demonstration purposes, not an\n    # actual logging agent. image: registry.k8s.io/pause:3.9\n    restartPolicy: Always\n  containers:\n  - name: main-app\n    # Note: This is a placeholder image for demonstration purposes. image:"
+  },
+  {
+    "source": null,
+    "chunk": 919,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Pod-level resource managers > How pod-level resource managers work > Topology manager's container scope and pod-level resources\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: container-scope-mixed\n  annotations:\n    kubernetes.io/description: \"A pod demonstrating container-level scope where one container gets exclusive resources and others run in the node's shared pool.\"\nspec:\n  # At Pod level, the Pod has CPU request equal to limits and memory request\n  # also equal to memory limits. The infrastructure-sidecar container meets the\n  # requirements for the Guaranteed QoS class at container"
+  },
+  {
+    "source": null,
+    "chunk": 920,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Pod-level resource managers > How pod-level resource managers work > Topology manager's container scope and pod-level resources\n\nimage: registry.k8s.io/pause:3.9\n    restartPolicy: Always\n    resources:\n      requests:\n        cpu: \"2\"\n        memory: \"2Gi\"\n      limits:\n        cpu: \"2\"\n        memory: \"2Gi\"\n  containers:\n  - name: worker-1\n    # Note: This is a placeholder image for demonstration purposes. image: registry.k8s.io/pause:3.9\n  - name: worker-2\n    # Note: This is a placeholder image for demonstration purposes. image: registry.k8s.io/pause:3.9\n```\n\n### CPU quota (CFS)\n\nWhen runn"
+  },
+  {
+    "source": null,
+    "chunk": 974,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Assigning Pods to Nodes > Affinity and anti-affinity > Inter-pod affinity and anti-affinity > matchLabelKeys\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: application-server\n...\nspec:\n  template:\n    spec:\n      affinity:\n        podAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n          - labelSelector:\n              matchExpressions:\n              - key: app\n                operator: In\n                values:\n                - database\n            topologyKey: topology.kubernetes.io/zone\n            # Only Pods from a given rollout are taken into cons"
+  },
+  {
+    "source": null,
+    "chunk": 976,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Assigning Pods to Nodes > Affinity and anti-affinity > Inter-pod affinity and anti-affinity > mismatchLabelKeys\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  labels:\n    # Assume that all relevant Pods have a \"tenant\" label set\n    tenant: tenant-a\n... spec:\n  affinity:\n    podAffinity:\n      requiredDuringSchedulingIgnoredDuringExecution:\n      # ensure that Pods associated with this tenant land on the correct node pool\n      - matchLabelKeys:\n          - tenant\n        labelSelector: {}\n        topologyKey: node-pool\n    podAntiAffinity:\n      requiredDuringSchedulingIgnoredDuringExecution:\n"
+  },
+  {
+    "source": null,
+    "chunk": 981,
+    "unbalanced": false,
+    "leftover": 1,
+    "broken_yaml": 0,
+    "excerpt": "Assigning Pods to Nodes > nodeName\n\n## nodeName\n\n`nodeName` is a more direct form of node selection than affinity or\n`nodeSelector`. `nodeName` is a field in the Pod spec. If the `nodeName` field\nis not empty, the scheduler ignores the Pod and the kubelet on the named node\ntries to place the Pod on that node. Using `nodeName` overrules using\n`nodeSelector` or affinity and anti-affinity rules.\n\nSome of the limitations of using `nodeName` to select nodes are:\n\n- If the named node does not exist, the Pod will not run, and in\n  some cases may be automatically deleted.\n- If the named node does not "
+  },
+  {
+    "source": null,
+    "chunk": 982,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Assigning Pods to Nodes > nodeName\n\nHere is an example of a Pod spec using the `nodeName` field:\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: nginx\nspec:\n  containers:\n  - name: nginx\n    image: nginx\n  nodeName: kube-01\n```\n\nThe above Pod will only run on the node `kube-01`.\n\n## nominatedNodeName\n\n`nominatedNodeName` can be used for external components to nominate node for a pending pod.\nThis nomination is best effort: it might be ignored if the scheduler determines the pod cannot go to a nominated node.\n\nAlso, this field can be (over)written by the scheduler:\n- If the scheduler finds "
+  },
+  {
+    "source": null,
+    "chunk": 983,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Assigning Pods to Nodes > nominatedNodeName\n\nHere is an example of a Pod status using the `nominatedNodeName` field:\n\n```yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: nginx\n...\nstatus:\n  nominatedNodeName: kube-01\n```\n\n## Pod topology spread constraints\n\nYou can use _topology spread constraints_ to control how Pods\nare spread across your cluster among failure-domains such as regions, zones, nodes, or among any other\ntopology domains that you define. You might do this to improve performance, expected availability, or\noverall utilization.\n\nRead [Pod topology spread constraints](/docs/concepts/"
+  },
+  {
+    "source": null,
+    "chunk": 1113,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Scheduler Performance Tuning > Node scoring threshold {#percentage-of-nodes-to-score} > Default threshold\n\nIf you want the scheduler to score all nodes in your cluster, set\n`percentageOfNodesToScore` to 100.\n\n## Example\n\nBelow is an example configuration that sets `percentageOfNodesToScore` to 50%.\n\n```yaml\napiVersion: kubescheduler.config.k8s.io/v1alpha1\nkind: KubeSchedulerConfiguration\nalgorithmSource:\n  provider: DefaultProvider\n\n...\n\npercentageOfNodesToScore: 50\n```\n\n## Tuning percentageOfNodesToScore\n\n`percentageOfNodesToScore` must be a value between 1 and 100 with the default\nvalue bein"
+  },
+  {
+    "source": null,
+    "chunk": 1531,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Ingress > Updating an Ingress\n\n```shell\nkubectl edit ingress test\n```\n\nThis pops up an editor with the existing configuration in YAML format.\nModify it to include the new Host:\n\n```yaml\nspec:\n  rules:\n  - host: foo.bar.com\n    http:\n      paths:\n      - backend:\n          service:\n            name: service1\n            port:\n              number: 80\n        path: /foo\n        pathType: Prefix\n  - host: bar.baz.com\n    http:\n      paths:\n      - backend:\n          service:\n            name: service2\n            port:\n              number: 80\n        path: /foo\n        pathType: Prefix\n..\n```\n\nA"
+  },
+  {
+    "source": null,
+    "chunk": 1542,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Network Policies > The NetworkPolicy resource {#networkpolicy-resource}\n\nSee the [Declare Network Policy](/docs/tasks/administer-cluster/declare-network-policy/)\nwalkthrough for further examples.\n\n## Behavior of `to` and `from` selectors\n\nThere are four kinds of selectors that can be specified in an `ingress` `from` section or `egress`\n`to` section:\n\n**podSelector**: This selects particular Pods in the same namespace as the NetworkPolicy which\nshould be allowed as ingress sources or egress destinations.\n\n**namespaceSelector**: This selects particular namespaces for which all Pods should be all"
+  },
+  {
+    "source": null,
+    "chunk": 1543,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Network Policies > Behavior of `to` and `from` selectors\n\n```yaml\n  ...\n  ingress:\n  - from:\n    - namespaceSelector:\n        matchLabels:\n          user: alice\n    - podSelector:\n        matchLabels:\n          role: client\n  ...\n```\n\nIt contains two elements in the `from` array, and allows connections from Pods in the local\nNamespace with the label `role=client`, *or* from any Pod in any namespace with the label\n`user=alice`.\n\nWhen in doubt, use `kubectl describe` to see how Kubernetes has interpreted the policy.\n\n<a name=\"behavior-of-ipblock-selectors\"></a>\n**ipBlock**: This selects particul"
+  },
+  {
+    "source": null,
+    "chunk": 1557,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 2,
+    "excerpt": "Network Policies > NetworkPolicy and `hostNetwork` pods\n\n## NetworkPolicy and `hostNetwork` pods\n\nNetworkPolicy behaviour for `hostNetwork` pods is undefined, but it should be limited to 2 possibilities:\n\n- The network plugin can distinguish `hostNetwork` pod traffic from all other traffic\n  (including being able to distinguish traffic from different `hostNetwork` pods on\n  the same node), and will apply NetworkPolicy to `hostNetwork` pods just like it does\n  to pod-network pods.\n- The network plugin cannot properly distinguish `hostNetwork` pod traffic,\n  and so it ignores `hostNetwork` pods "
+  },
+  {
+    "source": null,
+    "chunk": 1558,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Network Policies > NetworkPolicy and `hostNetwork` pods\n\n```yaml\n     ...\n     ingress:\n       - from:\n         - podSelector:\n             matchLabels:\n               role: client\n     ...\n   ```\n\nAt the same time, since `hostNetwork` pods have the same IP addresses as the nodes they reside on,\ntheir connections will be treated as node connections. For example, you can allow traffic\nfrom a `hostNetwork` Pod using an `ipBlock` rule.\n\n## What you can't do with network policies (at least, not yet)\n\nAs of Kubernetes , the following functionality does not exist in the\nNetworkPolicy API, but you mi"
+  },
+  {
+    "source": null,
+    "chunk": 1683,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Persistent Volumes > Lifecycle of a volume and claim > Reserving a PersistentVolume\n\n### Reserving a PersistentVolume\n\nThe control plane can [bind PersistentVolumeClaims to matching PersistentVolumes](#binding)\nin the cluster. However, if you want a PVC to bind to a specific PV, you need to pre-bind them.\n\nBy specifying a PersistentVolume in a PersistentVolumeClaim, you declare a binding\nbetween that specific PV and PVC. If the PersistentVolume exists and has not reserved\nPersistentVolumeClaims through its `claimRef` field, then the PersistentVolume and\nPersistentVolumeClaim will be bound.\n\nTh"
+  },
+  {
+    "source": null,
+    "chunk": 1684,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Persistent Volumes > Lifecycle of a volume and claim > Reserving a PersistentVolume\n\nThis method does not guarantee any binding privileges to the PersistentVolume.\nIf other PersistentVolumeClaims could use the PV that you specify, you first\nneed to reserve that storage volume. Specify the relevant PersistentVolumeClaim\nin the `claimRef` field of the PV so that other PVCs can not bind to it.\n\n```yaml\napiVersion: v1\nkind: PersistentVolume\nmetadata:\n  name: foo-pv\nspec:\n  storageClassName: \"\"\n  claimRef:\n    name: foo-pvc\n    namespace: foo\n  ...\n```\n\nThis is useful if you want to consume Persist"
+  },
+  {
+    "source": null,
+    "chunk": 1794,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 2,
+    "excerpt": "Volume Attributes Classes > The VolumeAttributesClass API > Resizer\n\n### Resizer\n\nEach VolumeAttributesClass has a resizer that determines what volume plugin is used\nfor modifying PVs. The field `driverName` must be specified.\n\nThe modifying volume feature support for VolumeAttributesClass is implemented in\n[kubernetes-csi/external-resizer](https://github.com/kubernetes-csi/external-resizer).\n\nFor example, an existing PersistentVolumeClaim is using a VolumeAttributesClass named silver:\n\n```yaml\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: test-pv-claim\nspec:\n  …\n  volumeAttribu"
+  },
+  {
+    "source": null,
+    "chunk": 1905,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Guide for Running Windows Containers in Kubernetes > Getting Started: Deploying a Windows workload\n\nThe example YAML file below deploys a simple webserver application running inside a Windows container.\n\nCreate a manifest named `win-webserver.yaml` with the contents below:\n\n```yaml\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: win-webserver\n  labels:\n    app: win-webserver\nspec:\n  ports:\n    # the port that this service should serve on\n    - port: 80\n      targetPort: 80\n  selector:\n    app: win-webserver\n  type: NodePort\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  labels:\n    ap"
+  },
+  {
+    "source": null,
+    "chunk": 1989,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "CompositePodGroup API > How it fits together\n\nThe following example illustrates a complete manifest hierarchy for a two-level workload:\n\n```yaml\napiVersion: scheduling.k8s.io/v1alpha3\nkind: Workload\nmetadata:\n  name: hierarchical-workload\n  namespace: default\nspec:\n  compositePodGroupTemplates:\n  - name: root\n    schedulingPolicy:\n      gang:\n        minGroupCount: 2\n    podGroupTemplates:\n    - name: workers-a\n      schedulingPolicy:\n        gang:\n          minCount: 4\n    - name: workers-b\n      schedulingPolicy:\n        gang:\n          minCount: 4\n---\napiVersion: scheduling.k8s.io/v1alpha3\n"
+  },
+  {
+    "source": null,
+    "chunk": 1990,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "CompositePodGroup API > How it fits together\n\nworkers-b\n  schedulingPolicy:\n    gang:\n      minCount: 4\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: worker-a-0\n  namespace: default\nspec:\n  schedulingGroup:\n    podGroupName: workers-a-0\n  containers:\n  - name: worker\n    image: registry.k8s.io/pause:3.9\n```\n\nThe `Workload` acts as a long-lived policy template, while `CompositePodGroup` and\n`PodGroup` resources handle per-instance runtime scheduling state."
+  },
+  {
+    "source": null,
+    "chunk": 2018,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "DaemonSet > Writing a DaemonSet Spec > Create a DaemonSet\n\nYou can describe a DaemonSet in a YAML file. For example, the `daemonset.yaml` file below\ndescribes a DaemonSet that runs the fluentd-elasticsearch Docker image:\n\n```yaml\napiVersion: apps/v1\nkind: DaemonSet\nmetadata:\n  name: fluentd-elasticsearch\n  namespace: kube-system\n  labels:\n    k8s-app: fluentd-logging\nspec:\n  selector:\n    matchLabels:\n      name: fluentd-elasticsearch\n  template:\n    metadata:\n      labels:\n        name: fluentd-elasticsearch\n    spec:\n      tolerations:\n      # these tolerations are to have the daemonset runn"
+  },
+  {
+    "source": null,
+    "chunk": 2019,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "DaemonSet > Writing a DaemonSet Spec > Create a DaemonSet\n\nvolumes:\n      - name: varlog\n        hostPath:\n          path: /var/log\n```\n\nCreate a DaemonSet based on the YAML file:\n\n```\nkubectl apply -f https://k8s.io/examples/controllers/daemonset.yaml\n```\n\n### Required Fields\n\nAs with all other Kubernetes config, a DaemonSet needs `apiVersion`, `kind`, and `metadata` fields.  For\ngeneral information about working with config files, see\n[running stateless applications](/docs/tasks/run-application/run-stateless-application-deployment/)\nand [object management using kubectl](/docs/concepts/overvi"
+  },
+  {
+    "source": null,
+    "chunk": 2048,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Deployments > Updating a Deployment\n\n* Get details of your Deployment:\n\n  ```shell\n  kubectl describe deployments\n  ```\n\nThe output is similar to this:\n\n  ```\n  Name:                   nginx-deployment\n  Namespace:              default\n  CreationTimestamp:      Thu, 30 Nov 2017 10:56:25 +0000\n  Labels:                 app=nginx\n  Annotations:            deployment.kubernetes.io/revision=2\n  Selector:               app=nginx\n  Replicas:               3 desired | 3 updated | 3 total | 3 available | 0 unavailable\n  StrategyType:           RollingUpdate\n  MinReadySeconds:        0\n  RollingUpdateS"
+  },
+  {
+    "source": null,
+    "chunk": 2049,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Deployments > Updating a Deployment\n\ndeployment-controller  Scaled up replica set nginx-deployment-2035384211 to 3\n      Normal  ScalingReplicaSet  24s   deployment-controller  Scaled up replica set nginx-deployment-1564180365 to 1\n      Normal  ScalingReplicaSet  22s   deployment-controller  Scaled down replica set nginx-deployment-2035384211 to 2\n      Normal  ScalingReplicaSet  22s   deployment-controller  Scaled up replica set nginx-deployment-1564180365 to 2\n      Normal  ScalingReplicaSet  19s   deployment-controller  Scaled down replica set nginx-deployment-2035384211 to 1\n      Normal "
+  },
+  {
+    "source": null,
+    "chunk": 2057,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Deployments > Rolling Back a Deployment\n\n* Get the description of the Deployment:\n\n  ```shell\n  kubectl describe deployment\n  ```\n\nThe output is similar to this:\n\n  ```\n  Name:           nginx-deployment\n  Namespace:      default\n  CreationTimestamp:  Tue, 15 Mar 2016 14:48:04 -0700\n  Labels:         app=nginx\n  Selector:       app=nginx\n  Replicas:       3 desired | 1 updated | 4 total | 3 available | 1 unavailable\n  StrategyType:       RollingUpdate\n  MinReadySeconds:    0\n  RollingUpdateStrategy:  25% max unavailable, 25% max surge\n  Pod Template:\n    Labels:  app=nginx\n    Containers:\n    "
+  },
+  {
+    "source": null,
+    "chunk": 2063,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Deployments > Rolling Back a Deployment > Rolling Back to a Previous Revision\n\n3. Get the description of the Deployment:\n\n   ```shell\n   kubectl describe deployment nginx-deployment\n   ```\n\nThe output is similar to this:\n\n   ```\n   Name:                   nginx-deployment\n   Namespace:              default\n   CreationTimestamp:      Sun, 02 Sep 2018 18:17:55 -0500\n   Labels:                 app=nginx\n   Annotations:            deployment.kubernetes.io/revision=4\n   Selector:               app=nginx\n   Replicas:               3 desired | 3 updated | 3 total | 3 available | 0 unavailable\n   Stra"
+  },
+  {
+    "source": null,
+    "chunk": 2064,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Deployments > Rolling Back a Deployment > Rolling Back to a Previous Revision\n\nScalingReplicaSet   12m   deployment-controller  Scaled up replica set nginx-deployment-75675f5897 to 3\n     Normal  ScalingReplicaSet   11m   deployment-controller  Scaled up replica set nginx-deployment-c4747d96c to 1\n     Normal  ScalingReplicaSet   11m   deployment-controller  Scaled down replica set nginx-deployment-75675f5897 to 2\n     Normal  ScalingReplicaSet   11m   deployment-controller  Scaled up replica set nginx-deployment-c4747d96c to 2\n     Normal  ScalingReplicaSet   11m   deployment-controller  Scal"
+  },
+  {
+    "source": null,
+    "chunk": 2105,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Jobs > Running an example Job\n\n```shell\nkubectl logs $pods\n```\n\nAnother way to view the logs of a Job:\n\n```shell\nkubectl logs jobs/pi\n```\n\nThe output is similar to this:\n\n```\n3.141592653589793238462643383279502884197169399375105820974944592307816406286208998628034825342117067982148086513282306647093844609550582231725359408128481117450284102701938521105559644622948954930381964428810975665933446128475648233786783165271201909145648566923460348610454326648213393607260249141273724587006606315588174881520920962829254091715364367892590360011330530548820466521384146951941511609433057270365759591953092"
+  },
+  {
+    "source": null,
+    "chunk": 2106,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Jobs > Running an example Job\n\n82401285836160356370766010471018194295559619894676783744944825537977472684710404753464620804668425906949129331367702898915210475216205696602405803815019351125338243003558764024749647326391419927260426992279678235478163600934172164121992458631503028618297455570674983850549458858692699569092721079750930295532116534498720275596023648066549911988183479775356636980742654252786255181841757467289097777279380008164706001614524919217321721477235014144197356854816136115735255213347574184946843852332390739414333454776241686251898356948556209921922218427255025425688767179049"
+  },
+  {
+    "source": null,
+    "chunk": 2162,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Jobs > Advanced usage > Specifying your own Pod selector\n\nHere is an example of a case when you might want to use this feature.\n\nSay Job `old` is already running. You want existing Pods\nto keep running, but you want the rest of the Pods it creates\nto use a different pod template and for the Job to have a new name.\nYou cannot update the Job because these fields are not updatable.\nTherefore, you delete Job `old` but _leave its pods\nrunning_, using `kubectl delete jobs/old --cascade=orphan`.\nBefore deleting it, you make a note of what selector it uses:\n\n```shell\nkubectl get job old -o yaml\n```\n\nT"
+  },
+  {
+    "source": null,
+    "chunk": 2163,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Jobs > Advanced usage > Specifying your own Pod selector\n\nYou need to specify `manualSelector: true` in the new Job since you are not using\nthe selector that the system normally generates for you automatically.\n\n```yaml\nkind: Job\nmetadata:\n  name: new\n  ...\nspec:\n  manualSelector: true\n  selector:\n    matchLabels:\n      batch.kubernetes.io/controller-uid: a8f3d00d-c6d2-11e5-9f87-42010af00002\n  ...\n```\n\nThe new Job itself will have a different uid from `a8f3d00d-c6d2-11e5-9f87-42010af00002`. Setting\n`manualSelector: true` tells the system that you know what you are doing and to allow this\nmisma"
+  },
+  {
+    "source": null,
+    "chunk": 2168,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Jobs > Advanced usage > Delayed creation of replacement pods {#pod-replacement-policy}\n\n```yaml\nkind: Job\nmetadata:\n  name: new\n  ...\nspec:\n  podReplacementPolicy: Failed\n  ...\n```\n\nProvided your cluster has the feature gate enabled, you can inspect the `.status.terminating` field of a Job.\nThe value of the field is the number of Pods owned by the Job that are currently terminating.\n\n```shell\nkubectl get jobs/myjob -o yaml\n```\n\n```yaml\napiVersion: batch/v1\nkind: Job\n# .metadata and .spec omitted\nstatus:\n  terminating: 3 # three Pods are terminating and have not yet reached the Failed phase\n```"
+  },
+  {
+    "source": null,
+    "chunk": 2246,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "StatefulSets > PersistentVolumeClaim retention\n\nThe default for policies is `Retain`, matching the StatefulSet behavior before this new feature.\n\nHere is an example policy:\n\n```yaml\napiVersion: apps/v1\nkind: StatefulSet\n...\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: Retain\n    whenScaled: Delete\n...\n```\n\nThe StatefulSet controller adds\n[owner references](/docs/concepts/overview/working-with-objects/owners-dependents/#owner-references-in-object-specifications)\nto its PVCs, which are then deleted by the garbage collector after the Pod is terminated. This enables the Pod to\ncl"
+  },
+  {
+    "source": null,
+    "chunk": 2270,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "PodGroup API > API structure > Priority and Disruption mode\n\n```yaml\nspec:\n  disruptionMode:\n    all: {}\n  priorityClassName: high-priority\n```\n\n### Requesting DRA devices for a PodGroup\n\nDevices available through\nDynamic Resource Allocation (DRA)\ncan be requested by a PodGroup through its `spec.resourceClaims` field:\n\n```yaml\napiVersion: scheduling.k8s.io/v1beta1\nkind: PodGroup\nmetadata:\n  name: training-group\n  namespace: some-ns\nspec:\n  ...\n  resourceClaims:\n  - name: pg-claim\n    resourceClaimName: my-pg-claim\n  - name: pg-claim-template\n    resourceClaimTemplateName: my-pg-template\n```\n\nR"
+  },
+  {
+    "source": null,
+    "chunk": 2358,
+    "unbalanced": true,
+    "leftover": 0,
+    "broken_yaml": 0,
+    "excerpt": "Init Containers > Using init containers > Examples > Init containers in use\n\nor for more details:\n\n```shell\nkubectl describe -f myapp.yaml\n```\n\nThe output is similar to this:\n\n```\nName:          myapp-pod\nNamespace:     default\n[...]\nLabels:        app.kubernetes.io/name=MyApp\nStatus:        Pending\n[...]\nInit Containers:\n  init-myservice:\n[...]\n    State:         Running\n[...]\n  init-mydb:\n[...]\n    State:         Waiting\n      Reason:      PodInitializing\n    Ready:         False\n[...]\nContainers:\n  myapp-container:\n[...]\n    State:         Waiting\n      Reason:      PodInitializing\n    Read"
+  },
+  {
+    "source": null,
+    "chunk": 2380,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Pod Conditions > Enhanced Pod readiness\n\n```yaml\nkind: Pod\n...\nspec:\n  readinessGates:\n    - conditionType: \"www.example.com/feature-1\"\nstatus:\n  conditions:\n    - type: Ready                              # a built-in PodCondition\n      status: \"False\"\n      lastProbeTime: null\n      lastTransitionTime: 2018-01-01T00:00:00Z\n    - type: \"www.example.com/feature-1\"        # an extra PodCondition\n      status: \"False\"\n      lastProbeTime: null\n      lastTransitionTime: 2018-01-01T00:00:00Z\n  containerStatuses:\n    - containerID: docker://abcd...\n      ready: true\n...\n```\n\nThe Pod conditions you a"
+  },
+  {
+    "source": null,
+    "chunk": 2424,
+    "unbalanced": false,
+    "leftover": 0,
+    "broken_yaml": 1,
+    "excerpt": "Pod Lifecycle > Pod conditions > Pod readiness {#pod-readiness-gate}\n\n### Pod readiness {#pod-readiness-gate}\n\nYour application can inject extra feedback or signals into PodStatus:\n_Pod readiness_. To use this, set `readinessGates` in the Pod's `spec` to\nspecify a list of additional conditions that the kubelet evaluates for Pod readiness.\n\nReadiness gates are determined by the current state of `status.condition`\nfields for the Pod. If Kubernetes cannot find such a condition in the\n`status.conditions` field of a Pod, the status of the condition\nis defaulted to \"`False`\".\n\nHere is an example:\n\n`"
+  }
+]

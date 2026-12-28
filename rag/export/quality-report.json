@@ -1,0 +1,17 @@
+{
+  "dry_run": true,
+  "files": 1729,
+  "total_chunks": 17670,
+  "quality": {
+    "unbalanced_fences": 191,
+    "leftover_shortcodes": 26,
+    "invalid_yaml_blocks": 96,
+    "yaml_blocks": 1212
+  },
+  "stats": {
+    "examples_inlined": 376,
+    "example_missing": 0,
+    "example_unreadable": 0,
+    "example_path_rejected": 0
+  }
+}

@@ -322,12 +322,17 @@ def split_code(block, hard_max):
 
 
 def chunk_document(text, title):
-    """Pack blocks into chunks, never splitting a fence, prefixed with a breadcrumb."""
+    """Pack blocks into chunks, preserving fenced code blocks and breadcrumbs."""
     stack, out, cur, cur_len = {}, [], [], 0
 
     def breadcrumb():
-        return " > ".join([title] + [stack[k] for k in sorted(stack)
-                                     if stack[k].lower() != title.lower()])
+        return " > ".join(
+            [title] + [
+                stack[k]
+                for k in sorted(stack)
+                if stack[k].lower() != title.lower()
+            ]
+        )
 
     def flush():
         nonlocal cur, cur_len
@@ -342,8 +347,10 @@ def chunk_document(text, title):
             if n + len(item[0]) > CHUNK_OVERLAP:
                 break
             carry.insert(0, item)
-            n += len(item[0])
-        cur, cur_len = carry, n
+            n += len(item[0]) + 2
+
+        cur = carry
+        cur_len = n
 
     for block in split_blocks(text):
         h = HEADING_RE.match(block)
@@ -355,8 +362,15 @@ def chunk_document(text, title):
             for k in [k for k in stack if k > lvl]:
                 del stack[k]
         m = FENCE_RE.match(block)
-        if m and opens(m) and len(block) > HARD_MAX:
-            pieces = split_code(block, HARD_MAX)
+
+        if m and opens(m):
+            # Keep normal fenced code blocks intact.
+            # Oversized blocks must be split with fences reopened.
+            if len(block) > HARD_MAX:
+                pieces = split_code(block, HARD_MAX)
+            else:
+                pieces = [block]
+
         elif len(block) > CHUNK_SIZE:
             pieces = split_plain(block, CHUNK_SIZE)
         else:
@@ -366,14 +380,19 @@ def chunk_document(text, title):
                 flush()
             cur.append((piece, breadcrumb()))
             cur_len += len(piece) + 2
+
     flush()
 
+    # Remove duplicate chunks.
     seen, uniq = set(), []
+
     for body, sec in out:
         key = body.strip()
+
         if key not in seen:
             seen.add(key)
             uniq.append((body, sec))
+
     return uniq
 
 
