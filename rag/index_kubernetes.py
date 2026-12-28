@@ -443,12 +443,18 @@ def scan_fences(body):
                 yamls.append("\n".join(cur))
             opened, cur = None, None
         else:
-            indent = len(line) - len(line.lstrip(" \t"))
-            cur.append(line[indent:] if line[:indent].strip() == "" else line)
+            # CommonMark removes at most the opening fence's indentation from
+            # each content line. Do NOT strip the line's full indentation:
+            # that destroys YAML nesting (spec/containers/items, etc.).
+            fence_indent = opened[2]
+            expanded = line.expandtabs(4)
+            leading = len(expanded) - len(expanded.lstrip(" "))
+            remove = min(fence_indent, leading)
+            cur.append(expanded[remove:])
     return opened is not None, yamls
 
 
-def quality_check(chunks, offenders=None, source=None):
+def quality_check(chunks, offenders=None, source=None, sources=None, sections=None):
     """Count unclosed fences, leftover shortcodes in prose, and unparseable YAML."""
     issues = {"unbalanced_fences": 0, "leftover_shortcodes": 0,
               "invalid_yaml_blocks": 0, "yaml_blocks": 0}
@@ -460,19 +466,29 @@ def quality_check(chunks, offenders=None, source=None):
                 continue
             left += len(re.findall(r"\{\{[%<]", INLINE_CODE_RE.sub("", part)))
         broken = 0
+        yaml_errors = []
         for y in yamls:
             issues["yaml_blocks"] += 1
             try:
                 list(yaml.safe_load_all(y))
-            except yaml.YAMLError:
+            except yaml.YAMLError as exc:
                 broken += 1
+                yaml_errors.append(str(exc))
         issues["unbalanced_fences"] += int(bad)
         issues["leftover_shortcodes"] += left
         issues["invalid_yaml_blocks"] += broken
-        if offenders is not None and (bad or left or broken) and len(offenders) < 60:
-            offenders.append({"source": source, "chunk": i, "unbalanced": bad,
-                              "leftover": left, "broken_yaml": broken,
-                              "excerpt": body[:600]})
+        if offenders is not None and (bad or left or broken) and len(offenders) < 500:
+            offenders.append({
+                "source": (sources[i] if sources and i < len(sources) else source),
+                "section": (sections[i] if sections and i < len(sections) else _sec),
+                "chunk": i,
+                "unbalanced": bad,
+                "leftover": left,
+                "broken_yaml": broken,
+                "yaml_errors": yaml_errors[:5],
+                "excerpt": body[:1600],
+                "full_text": body if bad else None,
+            })
     return issues
 
 
@@ -703,7 +719,10 @@ def main():
 
     lengths = [len(c) for c, _ in all_chunks]
     offenders = []
-    issues = quality_check(all_chunks, offenders)
+    quality_sources = [p["meta"]["source"] for p in prepared]
+    quality_sections = [p["meta"]["section"] for p in prepared]
+    issues = quality_check(all_chunks, offenders, sources=quality_sources,
+                           sections=quality_sections)
     EXPORT.mkdir(parents=True, exist_ok=True)
     (EXPORT / "quality-offenders.json").write_text(
         json.dumps(offenders, ensure_ascii=False, indent=2), encoding="utf-8")
