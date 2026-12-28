@@ -1,0 +1,76 @@
+name: Build Kubernetes RAG Database
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "rag/**"
+      - "scripts/**"
+      - "datasets/**"
+      - "requirements.txt"
+      - ".github/workflows/rag-build.yml"
+
+  schedule:
+    - cron: "0 2 1 * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rag-database-build
+  cancel-in-progress: false
+
+jobs:
+  build-rag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Ollama  
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          nohup ollama serve > ollama.log 2>&1 &
+          for i in {1..15}; do
+            if curl -s http://localhost:11434/api/tags > /dev/null; then
+              echo "✅ Ollama is ready"
+              break
+            fi
+            echo "⏳ Waiting for Ollama to start..."
+            sleep 2
+          done
+          ollama pull nomic-embed-text:latest
+
+      - name: Clone Kubernetes documentation repository
+        run: |
+            git clone --depth 1 --single-branch -b main https://github.com/kubernetes/website.git ./datasets/raw/kubernetes_docs
+
+      - name: Build vector database # ingest.py 
+        run: |
+             python -u rag/index_kubernetes.py
+
+      - name: Upload quality report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-quality-report
+          path: rag/vector_db
+          if-no-files-found: ignore
+          retention-days: 30
