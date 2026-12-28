@@ -150,7 +150,7 @@ jobs:
           SHARD_INDEX: "0"
           SHARD_TOTAL: "1"
         run: |
-          python -u scripts/index_kubernetes_qwen3_06b.py --dry-run
+          python -u rag/index_kubernetes.py --dry-run
 
       - name: Upload quality report
         if: always()
@@ -319,7 +319,7 @@ jobs:
           echo "Batch size: $EMBED_BATCH_SIZE"
           echo "======================================"
 
-          python -u scripts/index_kubernetes_qwen3_06b.py
+          python -u rag/index_kubernetes.py
 
       # ----------------------------------------------
       # Save ChromaDB cache
@@ -411,7 +411,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          python -u scripts/index_kubernetes_qwen3_06b.py --merge
+          python -u rag/index_kubernetes.py --merge
 
       # ----------------------------------------------
       # Validate final export
