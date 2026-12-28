@@ -443,7 +443,8 @@ def scan_fences(body):
                 yamls.append("\n".join(cur))
             opened, cur = None, None
         else:
-            cur.append(line[len(line) - len(line.lstrip(" \t")):] if line[:len(line) - len(line.lstrip(" \t"))].strip() == "" else line)
+            indent = len(line) - len(line.lstrip(" \t"))
+            cur.append(line[indent:] if line[:indent].strip() == "" else line)
     return opened is not None, yamls
 
 
