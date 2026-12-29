@@ -454,23 +454,78 @@ def scan_fences(body):
     return opened is not None, yamls
 
 
-def quality_check(chunks, offenders=None, source=None, sources=None, sections=None):
-    """Count unclosed fences, leftover shortcodes in prose, and unparseable YAML."""
+def _shortcode_count_in_prose(document):
+    """Count actual leftover shortcodes, excluding literal Hugo examples and code."""
+    count = 0
+    for kind, part in segment(document):
+        if kind != "prose":
+            continue
+        # Hugo's documented escaped form: {{</* shortcode */>}} / {{%/* ... */%}}.
+        part = re.sub(r"\{\{\s*[%<]\s*/?\*.*?\*/\s*[%>]\s*\}\}", "", part, flags=re.DOTALL)
+        part = INLINE_CODE_RE.sub("", part)
+        # Indented Markdown code blocks are examples too, not live shortcodes.
+        part = re.sub(r"(?m)^(?: {4,}|\t).*?(?:\n|$)", "", part)
+        count += len(re.findall(r"\{\{[%<]", part))
+    return count
+
+
+def quality_check(chunks, offenders=None, source=None, sources=None, sections=None,
+                  documents=None):
+    """Validate complete source documents; chunk-only fallback is for legacy callers.
+
+    Fence balance and YAML syntax are document-level properties. Checking each
+    retrieval chunk independently creates false positives when a fence spans a
+    chunk boundary. `documents` is an iterable of (source_path, cleaned_markdown).
+    """
     issues = {"unbalanced_fences": 0, "leftover_shortcodes": 0,
-              "invalid_yaml_blocks": 0, "yaml_blocks": 0}
-    for i, (body, _sec) in enumerate(chunks):
+              "invalid_yaml_blocks": 0, "yaml_blocks": 0,
+              "yaml_placeholder_blocks": 0, "documents_checked": 0}
+
+    if documents is not None:
+        for doc_source, body in documents:
+            issues["documents_checked"] += 1
+            bad, yamls = scan_fences(body)
+            left = _shortcode_count_in_prose(body)
+            broken = 0
+            yaml_errors = []
+            for yaml_body in yamls:
+                issues["yaml_blocks"] += 1
+                # Kubernetes docs often use a standalone YAML ellipsis to mean
+                # "fields omitted". It is documentation notation, not a complete
+                # manifest; report it separately instead of calling it invalid.
+                if re.search(r"(?m)^\s*\.\.\.\s*$", yaml_body):
+                    issues["yaml_placeholder_blocks"] += 1
+                    continue
+                try:
+                    list(yaml.safe_load_all(yaml_body))
+                except yaml.YAMLError as exc:
+                    broken += 1
+                    yaml_errors.append(str(exc))
+            issues["unbalanced_fences"] += int(bad)
+            issues["leftover_shortcodes"] += left
+            issues["invalid_yaml_blocks"] += broken
+            if offenders is not None and (bad or left or broken) and len(offenders) < 500:
+                offenders.append({
+                    "source": doc_source, "scope": "document", "chunk": None,
+                    "unbalanced": bad, "leftover": left,
+                    "broken_yaml": broken, "yaml_errors": yaml_errors[:5],
+                    "excerpt": body[:1600], "full_text": body if bad else None,
+                })
+        return issues
+
+    # Legacy fallback: do not use for the main build or merged shard exports.
+    for i, (body, section) in enumerate(chunks):
         bad, yamls = scan_fences(body)
-        left = 0
-        for kind, part in segment(body):
-            if kind != "prose":
-                continue
-            left += len(re.findall(r"\{\{[%<]", INLINE_CODE_RE.sub("", part)))
+        left = _shortcode_count_in_prose(body)
         broken = 0
         yaml_errors = []
-        for y in yamls:
+        for yaml_body in yamls:
             issues["yaml_blocks"] += 1
+            if re.search(r"(?m)^\s*\.\.\.\s*$", yaml_body):
+                issues["yaml_placeholder_blocks"] += 1
+                continue
             try:
-                list(yaml.safe_load_all(y))
+                list(yaml.safe_load_all(yaml_body))
             except yaml.YAMLError as exc:
                 broken += 1
                 yaml_errors.append(str(exc))
@@ -478,17 +533,11 @@ def quality_check(chunks, offenders=None, source=None, sources=None, sections=No
         issues["leftover_shortcodes"] += left
         issues["invalid_yaml_blocks"] += broken
         if offenders is not None and (bad or left or broken) and len(offenders) < 500:
-            offenders.append({
-                "source": (sources[i] if sources and i < len(sources) else source),
-                "section": (sections[i] if sections and i < len(sections) else _sec),
-                "chunk": i,
-                "unbalanced": bad,
-                "leftover": left,
-                "broken_yaml": broken,
-                "yaml_errors": yaml_errors[:5],
-                "excerpt": body[:1600],
-                "full_text": body if bad else None,
-            })
+            offenders.append({"source": sources[i] if sources and i < len(sources) else source,
+                              "section": sections[i] if sections and i < len(sections) else section,
+                              "chunk": i, "unbalanced": bad, "leftover": left,
+                              "broken_yaml": broken, "yaml_errors": yaml_errors[:5],
+                              "excerpt": body[:1600], "full_text": body if bad else None})
     return issues
 
 
@@ -501,10 +550,11 @@ def gate(issues, where):
                  f"{issues['unbalanced_fences']} unclosed fences, "
                  f"{issues['leftover_shortcodes']} leftover shortcodes. "
                  "See quality-offenders.json")
-    if (issues["yaml_blocks"]
-            and issues["invalid_yaml_blocks"] / issues["yaml_blocks"] > MAX_YAML_ERROR_RATE):
+    checked_yaml = issues["yaml_blocks"] - issues.get("yaml_placeholder_blocks", 0)
+    if (checked_yaml
+            and issues["invalid_yaml_blocks"] / checked_yaml > MAX_YAML_ERROR_RATE):
         sys.exit(f"Quality gate failed {where}: "
-                 f"{issues['invalid_yaml_blocks']}/{issues['yaml_blocks']} invalid YAML "
+                 f"{issues['invalid_yaml_blocks']}/{checked_yaml} invalid YAML "
                  f"(> {MAX_YAML_ERROR_RATE:.0%}). See quality-offenders.json")
 
 
@@ -636,8 +686,30 @@ def merge_parts():
         for row in rows:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
+    # The shards already ran the document-level quality gate before embedding.
+    # Rechecking exported chunks here would reintroduce false fence-boundary errors.
+    issue_keys = ("unbalanced_fences", "leftover_shortcodes",
+                  "invalid_yaml_blocks", "yaml_blocks", "yaml_placeholder_blocks",
+                  "documents_checked")
+    issues = {key: 0 for key in issue_keys}
     offenders = []
-    issues = quality_check([(r["text"], r.get("section", "")) for r in rows], offenders)
+    for part in parts:
+        report_path = part / "quality-report.json"
+        if not report_path.is_file():
+            sys.exit(f"Missing quality report for {part}; refusing merge.")
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        part_quality = report.get("quality") or report.get("manifest", {}).get("quality")
+        if not isinstance(part_quality, dict):
+            sys.exit(f"Invalid quality report for {part}; refusing merge.")
+        for key in issue_keys:
+            issues[key] += int(part_quality.get(key, 0))
+        offender_path = part / "quality-offenders.json"
+        if offender_path.is_file():
+            try:
+                part_offenders = json.loads(offender_path.read_text(encoding="utf-8"))
+                offenders.extend(part_offenders[:max(0, 500 - len(offenders))])
+            except (ValueError, OSError):
+                sys.exit(f"Cannot read quality offenders for {part}; refusing merge.")
     (MERGE_OUT / "quality-offenders.json").write_text(
         json.dumps(offenders, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Merged {len(parts)} parts -> {len(rows)} chunks. Quality: {issues}")
@@ -673,7 +745,7 @@ def new_stats():
 
 
 def prepare_chunks(files, stats):
-    prepared, all_chunks = [], []
+    prepared, all_chunks, cleaned_documents = [], [], []
     for path in files:
         try:
             raw = path.read_text(encoding="utf-8", errors="ignore")
@@ -687,6 +759,7 @@ def prepare_chunks(files, stats):
         if not body:
             continue
         rel = path.relative_to(DOCS).as_posix()
+        cleaned_documents.append((rel, body))
         title = str(meta.get("title") or rel)
         for idx, (chunk, section) in enumerate(chunk_document(body, title)):
             all_chunks.append((chunk, section))
@@ -697,7 +770,7 @@ def prepare_chunks(files, stats):
                          "section": section, "chunk": idx,
                          "content_sha256": hashlib.sha256(chunk.encode("utf-8")).hexdigest()},
             })
-    return prepared, all_chunks
+    return prepared, all_chunks, cleaned_documents
 
 
 def main():
@@ -712,17 +785,14 @@ def main():
           f"Collection: {COLLECTION}\nK8s version string: {K8S_VERSION}", flush=True)
 
     stats = new_stats()
-    prepared, all_chunks = prepare_chunks(files, stats)
+    prepared, all_chunks, cleaned_documents = prepare_chunks(files, stats)
     total = len(prepared)
     if total == 0:
         sys.exit("No chunks produced - aborting (bad clone or wrong DOCS_PATH).")
 
     lengths = [len(c) for c, _ in all_chunks]
     offenders = []
-    quality_sources = [p["meta"]["source"] for p in prepared]
-    quality_sections = [p["meta"]["section"] for p in prepared]
-    issues = quality_check(all_chunks, offenders, sources=quality_sources,
-                           sections=quality_sections)
+    issues = quality_check(all_chunks, offenders, documents=cleaned_documents)
     EXPORT.mkdir(parents=True, exist_ok=True)
     (EXPORT / "quality-offenders.json").write_text(
         json.dumps(offenders, ensure_ascii=False, indent=2), encoding="utf-8")
